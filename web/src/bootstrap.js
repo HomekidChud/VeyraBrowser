@@ -35,19 +35,57 @@
     const link = document.createElement("link"); link.rel = rel; link.href = base + href; if (type) link.type = type; document.head.appendChild(link);
   });
 
-  const gateScript = document.createElement("script");
-  gateScript.src = `${base}src/gate.js?v=8.37.3-search-routing`;
-  gateScript.onload = async () => {
-    const unlocked = await (window.veyraGateCheck ? window.veyraGateCheck() : Promise.resolve(true));
-    if (!unlocked) return;
-    const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.44.14-routing`; document.body.appendChild(app);
-    if (location.protocol === "https:" && "serviceWorker" in navigator) {
-      const privateWindow = new URLSearchParams(location.search).get("incognito") === "1";
-      if (!privateWindow) navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {});
-    }
+  let started = false;
+  const startVeyra = () => {
+    if (started) return;
+    started = true;
+    const gateScript = document.createElement("script");
+    gateScript.src = `${base}src/gate.js?v=8.37.4-resilience`;
+    gateScript.onload = async () => {
+      const unlocked = await (window.veyraGateCheck ? window.veyraGateCheck() : Promise.resolve(true));
+      if (!unlocked) return;
+      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.44.16-resilience`; document.body.appendChild(app);
+      if (location.protocol === "https:" && "serviceWorker" in navigator) {
+        const privateWindow = new URLSearchParams(location.search).get("incognito") === "1";
+        if (!privateWindow) navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {});
+      }
+    };
+    gateScript.onerror = () => {
+      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.44.16-resilience`; document.body.appendChild(app);
+    };
+    document.head.appendChild(gateScript);
   };
-  gateScript.onerror = () => {
-    const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.44.14-routing`; document.body.appendChild(app);
+
+  // The static shell is deliberately hosted independently of the API. Probe
+  // the configured primary/backup origins before the gate and app start, so a
+  // suspended or crashed primary does not leave every browser pointed at it.
+  const endpointModule = `${base}src/api-endpoints.js?v=8.44.16-resilience`;
+  const showApiUnavailable = () => {
+    document.title = "Veyra — switching servers";
+    document.documentElement.dataset.theme = document.documentElement.dataset.theme || "dark";
+    document.body.className = "";
+    document.body.innerHTML = `
+<main style="width:100%;max-width:520px;margin:12vh auto;padding:0 24px">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:26px"><svg width="30" height="30" viewBox="0 0 32 32" fill="none"><path d="M7 8.5l9 16 9-16" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="8.5" r="2.4" fill="#5b8cff"/></svg><b style="font-size:20px;letter-spacing:.5px">Veyra</b></div>
+  <div style="background:#14171d;border:1px solid #232732;border-radius:14px;padding:26px">
+    <span style="display:inline-block;background:rgba(91,140,255,.12);color:#9bb8ff;border:1px solid rgba(91,140,255,.35);font-size:12px;font-weight:600;padding:4px 10px;border-radius:99px;margin-bottom:14px">Maintenance</span>
+    <h1 style="font-size:22px;margin:0 0 8px">Veyra is switching servers</h1>
+    <p style="color:#9aa3b2;margin:0 0 18px">The primary and every configured backup are temporarily unreachable. Your browser and saved data are safe. Try again in a few seconds.</p>
+    <button type="button" id="veyra-api-retry">Try again</button>
+  </div>
+</main>`;
+    const retry = document.getElementById("veyra-api-retry");
+    if (retry) retry.onclick = () => location.reload();
+    // A single Render free instance may be cold-starting rather than dead.
+    // Reload once more after a pause; the maintenance screen remains visible
+    // if it is still unavailable, so this cannot strand the user on a blank tab.
+    setTimeout(() => { try { location.reload(); } catch {} }, 15000);
   };
-  document.head.appendChild(gateScript);
+  const chooseEndpoint = import(endpointModule)
+    .then(module => module.selectApiEndpoint())
+    .catch(() => null);
+  chooseEndpoint.then(() => {
+    if (globalThis.__VEYRA_API_READY__ === false) { showApiUnavailable(); return; }
+    startVeyra();
+  }).catch(startVeyra);
 })();

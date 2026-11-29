@@ -1,5 +1,6 @@
 import { toast, clearNotifications } from "./notifications.js?v=2";
 import { APPEARANCE, STUDIO_LOCAL_KEYS } from "./studio-model.js?v=3";
+import { canAttemptFailover, findAlternativeApi } from "./api-endpoints.js?v=8.44.16-resilience";
 export { toast, clearNotifications };
 
 export function bootParam(name) {
@@ -16,7 +17,8 @@ function deploymentApi() {
   try {
     const localPage = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
     const hinted = localPage ? (bootParam("veyra_api") || "") : "";
-    const raw = hinted || document.querySelector('meta[name="veyra-api"]')?.content || DEFAULT_API;
+    const selected = String(globalThis.__VEYRA_API__ || "").trim();
+    const raw = selected || hinted || document.querySelector('meta[name="veyra-api"]')?.content || DEFAULT_API;
     const u = new URL(raw); if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.search || u.hash) throw new Error("invalid API metadata");
     if (hinted && !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) throw new Error("local API override must target loopback");
     return u.href.replace(/\/$/, "");
@@ -182,6 +184,22 @@ export class ApiError extends Error { constructor(message, status = 0, code = "A
 export const netLog = [];
 
 let apiLastSuccessAt = 0;
+let failoverInFlight = null;
+async function failoverToBackup(api) {
+  if (failoverInFlight) return failoverInFlight;
+  failoverInFlight = (async () => {
+    if (!canAttemptFailover()) return false;
+    const alternative = await findAlternativeApi(api);
+    if (!alternative) return false;
+    try { toast("Veyra's active server is unavailable. Switching to a backup…", { kind: "err" }); } catch {}
+    // A reload is intentional: iframes, postMessage origins and websocket
+    // targets all need to be rebuilt against the new API origin. Continuing
+    // with a half-switched tab would leak stale origin checks.
+    setTimeout(() => { try { location.reload(); } catch {} }, 250);
+    return true;
+  })().finally(() => { setTimeout(() => { failoverInFlight = null; }, 1000); });
+  return failoverInFlight;
+}
 export async function api(path, options = {}) {
   const method = String(options.method || (options.json !== undefined ? "POST" : "GET")).toUpperCase();
   const requestId = uid();
@@ -222,6 +240,12 @@ export async function api(path, options = {}) {
       const err = new ApiError(data?.error || (typeof data === "string" ? data.slice(0, 300) : `HTTP ${response.status}`), response.status, data?.code || "HTTP_ERROR", rid, data);
       if (err.code === "SESSION_EXPIRED") hooks.onSessionExpired?.("server");
       if (response.status === 401 && requestToken && auth.token === requestToken && /^\/api\/auth\/(me|data)/.test(path)) setAuth("", null);
+      // A proxy/load-balancer HTML error (for example Render's suspended
+      // page) is not a Veyra application error. JSON 503s are application
+      // decisions and must be returned to the caller unchanged.
+      if ([502, 503, 504].includes(response.status) && (typeof data === "string" || data == null) && !options.noFailover) {
+        void failoverToBackup(API);
+      }
       throw err;
     }
     return data;
@@ -229,6 +253,7 @@ export async function api(path, options = {}) {
     if (e instanceof ApiError) throw e;
     if (!INCOGNITO && auth.user && !hooks.isEphemeralSession?.()) netLog.push({ time: Date.now(), method, path, status: "ERR", ms: Math.round(performance.now() - start), requestId });
     const callerCancelled = externalSignal?.aborted && !timedOut;
+    if (!callerCancelled && !options.noFailover) void failoverToBackup(API);
     throw new ApiError(
       e?.name === "AbortError" && timedOut ? `Request timed out after ${Math.round(timeoutMs / 1000)} s.` : (callerCancelled ? "Request cancelled." : (e?.message || String(e))),
       0,

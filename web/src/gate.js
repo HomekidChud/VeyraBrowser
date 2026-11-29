@@ -21,7 +21,8 @@
         } catch {}
       }
       if (hinted) return hinted;
-      const raw = document.querySelector('meta[name="veyra-api"]')?.content || "https://veyraserver-xscy.onrender.com";
+      const selected = String(window.__VEYRA_API__ || "").trim();
+      const raw = selected || document.querySelector('meta[name="veyra-api"]')?.content || "https://veyraserver-xscy.onrender.com";
       return new URL(raw).origin;
     } catch { return "https://veyraserver-xscy.onrender.com"; }
   };

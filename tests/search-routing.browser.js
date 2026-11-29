@@ -746,7 +746,7 @@ try {
       await page.goto(`${origin}${prefix}/search/?q=railway&type=research`);
       await body.getByText(/^This is a cited research overview\./).waitFor();
       await page.evaluate(async base => {
-        const { setAuth } = await import(`${base}/src/core.js?v=8.36.0-workbench`);
+        const { setAuth } = await import(`${base}/src/core.js?v=8.36.1-resilience`);
         setAuth("", null);
       }, prefix);
       await signInAI.waitFor();

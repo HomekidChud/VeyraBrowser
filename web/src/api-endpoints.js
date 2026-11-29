@@ -1,0 +1,226 @@
+/*
+ * Veyra backend discovery and failover.
+ *
+ * The static app can outlive any single API host. `config/boot.json` declares
+ * the primary API plus any fallback origins. Before the app boots, we probe
+ * `/health` on every configured origin and use the first healthy one. If a
+ * fallback exists, a failed request can move the browser to it and reload the
+ * shell. The list is deliberately explicit: Veyra never forwards credentials
+ * to an origin that was not configured in the deployment.
+ */
+
+export const DEFAULT_API = "https://veyraserver-xscy.onrender.com";
+export const API_ENDPOINT_STORAGE_KEY = "veyra-api-endpoint";
+export const API_FAILOVER_AT_KEY = "veyra-api-failover-at";
+
+function loopbackHost(hostname) {
+  return ["localhost", "127.0.0.1", "[::1]", "::1"].includes(String(hostname || "").toLowerCase());
+}
+
+/** Normalize one explicitly configured API origin. Returns "" when invalid. */
+export function normalizeApiUrl(raw) {
+  const value = String(raw || "").trim();
+  if (!value) return "";
+  try {
+    const u = new URL(value);
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.search || u.hash) return "";
+    if (u.protocol === "http:" && !loopbackHost(u.hostname)) return "";
+    return u.href.replace(/\/$/, "");
+  } catch {
+    return "";
+  }
+}
+
+export function parseEndpointList(raw) {
+  if (Array.isArray(raw)) return unique(raw.map(normalizeApiUrl));
+  return unique(String(raw || "").split(/[\s,]+/).map(normalizeApiUrl));
+}
+
+function unique(values) {
+  const seen = new Set();
+  return values.filter(value => {
+    if (!value || seen.has(value)) return false;
+    seen.add(value);
+    return true;
+  });
+}
+
+function storageGet(storage, key) {
+  try { return storage?.getItem?.(key) || ""; } catch { return ""; }
+}
+
+function storageSet(storage, key, value) {
+  try { storage?.setItem?.(key, value); } catch {}
+}
+
+function bootParam(search, name) {
+  try {
+    const top = new URLSearchParams(search || "");
+    if (top.has(name)) return top.get(name);
+    const route = top.get("veyra_route");
+    if (!route || !route.includes("?")) return "";
+    return new URLSearchParams(route.slice(route.indexOf("?") + 1).split("#")[0]).get(name) || "";
+  } catch {
+    return "";
+  }
+}
+
+function localHint(locationLike) {
+  try {
+    if (!loopbackHost(locationLike?.hostname)) return "";
+    const hint = normalizeApiUrl(bootParam(locationLike?.search, "veyra_api"));
+    if (!hint) return "";
+    return loopbackHost(new URL(hint).hostname) ? hint : "";
+  } catch {
+    return "";
+  }
+}
+
+function metaContent(doc, name) {
+  try { return doc?.querySelector?.(`meta[name="${name}"]`)?.content || ""; } catch { return ""; }
+}
+
+function positiveNumber(value, fallback, min, max) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+/**
+ * Load the deployment's backend list. `boot.json` is preferred; meta tags are
+ * an emergency fallback for hosts that cannot update the static config.
+ */
+export async function loadFailoverConfig({
+  doc = typeof document !== "undefined" ? document : null,
+  locationLike = typeof location !== "undefined" ? location : null,
+  storage = typeof localStorage !== "undefined" ? localStorage : null,
+  fetchImpl = typeof fetch !== "undefined" ? fetch : null,
+  baseUrl = doc?.baseURI || "https://veyra.invalid/",
+  bootTimeoutMs = 2500
+} = {}) {
+  let boot = {};
+  if (fetchImpl) {
+    try {
+      const bootUrl = new URL("config/boot.json", baseUrl).href;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), bootTimeoutMs);
+      try {
+        const response = await fetchImpl(bootUrl, {
+          cache: "no-store", headers: { accept: "application/json" }, signal: controller.signal
+        });
+        if (response.ok) {
+          const type = response.headers?.get?.("content-type") || "";
+          if (!type || /json/i.test(type)) boot = await response.json();
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {}
+  }
+  const hinted = localHint(locationLike);
+  const primary = normalizeApiUrl(hinted || boot.apiBase || metaContent(doc, "veyra-api") || DEFAULT_API) || DEFAULT_API;
+  const fallbacks = unique([
+    ...parseEndpointList(boot.apiFallbacks),
+    ...parseEndpointList(metaContent(doc, "veyra-api-fallbacks"))
+  ]).filter(url => url !== primary);
+  const failover = boot.apiFailover && typeof boot.apiFailover === "object" ? boot.apiFailover : {};
+  return {
+    primary,
+    fallbacks,
+    enabled: failover.enabled !== false,
+    timeoutMs: positiveNumber(failover.probeTimeoutMs, 2500, 500, 15000),
+    cooldownMs: positiveNumber(failover.cooldownMs, 30000, 1000, 300000)
+  };
+}
+
+/** A health response must be JSON from Veyra, not a host's HTML error page. */
+export async function probeApiEndpoint(api, { fetchImpl = fetch, timeoutMs = 2500 } = {}) {
+  const base = normalizeApiUrl(api);
+  if (!base || !fetchImpl) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(`${base}/health`, {
+      cache: "no-store", credentials: "omit", redirect: "follow",
+      headers: { accept: "application/json" }, signal: controller.signal
+    });
+    if (!response.ok) return false;
+    const type = response.headers?.get?.("content-type") || "";
+    if (type && !/json/i.test(type)) return false;
+    const text = (await response.text()).slice(0, 8192);
+    const data = JSON.parse(text);
+    return data?.ok === true && (data.api === undefined || data.api === "veyra");
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function setActiveApi(api, storage) {
+  const normalized = normalizeApiUrl(api);
+  if (!normalized) return "";
+  try { globalThis.__VEYRA_API__ = normalized; } catch {}
+  storageSet(storage, API_ENDPOINT_STORAGE_KEY, normalized);
+  return normalized;
+}
+
+/** Choose the first healthy backend in configured priority order. */
+export async function selectApiEndpoint({
+  doc = typeof document !== "undefined" ? document : null,
+  locationLike = typeof location !== "undefined" ? location : null,
+  storage = typeof localStorage !== "undefined" ? localStorage : null,
+  fetchImpl = typeof fetch !== "undefined" ? fetch : null,
+  config = null
+} = {}) {
+  const cfg = config || await loadFailoverConfig({ doc, locationLike, storage, fetchImpl });
+  const candidates = [cfg.primary, ...cfg.fallbacks].filter(Boolean);
+  if (!cfg.enabled || !fetchImpl) {
+    try { globalThis.__VEYRA_API_READY__ = null; } catch {}
+    return setActiveApi(cfg.primary, storage);
+  }
+  // Probe even a single configured backend. Without this, a suspended primary
+  // would boot the gate and look like an access-policy failure instead of a
+  // clean "all servers are down" state.
+  const probes = await Promise.all(candidates.map(api => probeApiEndpoint(api, {
+    fetchImpl, timeoutMs: cfg.timeoutMs
+  })));
+  const healthy = candidates.find((_, index) => probes[index]);
+  try { globalThis.__VEYRA_API_READY__ = Boolean(healthy); } catch {}
+  return setActiveApi(healthy || cfg.primary, storage);
+}
+
+/** Find a healthy origin other than `current`; used after a network failure. */
+export async function findAlternativeApi(current, {
+  doc = typeof document !== "undefined" ? document : null,
+  locationLike = typeof location !== "undefined" ? location : null,
+  storage = typeof localStorage !== "undefined" ? localStorage : null,
+  fetchImpl = typeof fetch !== "undefined" ? fetch : null,
+  config = null
+} = {}) {
+  const cfg = config || await loadFailoverConfig({ doc, locationLike, storage, fetchImpl });
+  if (!cfg.enabled || !fetchImpl) return "";
+  const currentApi = normalizeApiUrl(current);
+  const candidates = [cfg.primary, ...cfg.fallbacks].filter(api => api && api !== currentApi);
+  if (!candidates.length) return "";
+  const probes = await Promise.all(candidates.map(api => probeApiEndpoint(api, {
+    fetchImpl, timeoutMs: cfg.timeoutMs
+  })));
+  return candidates.find((_, index) => probes[index]) || "";
+}
+
+/** Prevent a reload loop when every configured backend is unavailable. */
+export function canAttemptFailover({ storage = typeof sessionStorage !== "undefined" ? sessionStorage : null, now = Date.now(), cooldownMs = 30000 } = {}) {
+  const last = Number(storageGet(storage, API_FAILOVER_AT_KEY)) || 0;
+  if (last && now - last < cooldownMs) return false;
+  storageSet(storage, API_FAILOVER_AT_KEY, String(now));
+  return true;
+}
+
+export function getActiveApi({ storage = typeof localStorage !== "undefined" ? localStorage : null } = {}) {
+  try {
+    const live = normalizeApiUrl(globalThis.__VEYRA_API__);
+    if (live) return live;
+  } catch {}
+  return normalizeApiUrl(storageGet(storage, API_ENDPOINT_STORAGE_KEY)) || DEFAULT_API;
+}
