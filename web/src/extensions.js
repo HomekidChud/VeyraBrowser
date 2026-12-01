@@ -1,9 +1,9 @@
 import { $, esc, hostOf, uid, load, save, settings, saveSettings, hooks, toast, openFloating, closeFloating, api, addLog, copyText, INCOGNITO } from "./core.js?v=8.36.1-resilience";
 import { dtCall, isRemote, onBridgeEvent } from "./bridge.js?v=8.36.0-workbench";
 import { hydrateRecords, toStorable, pruneFiles, loadAllFiles } from "./extension-store.js";
-import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, buildUserScriptSource, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS } from "./extension-manifest.js?v=8.47.0-ext-ui";
+import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, buildUserScriptSource, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS } from "./extension-manifest.js?v=8.48.0-ext-panel";
 import { loadPool, savePool } from "./server-pool.js?v=8.47.0-ext-ui";
-import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "./extension-actions.js?v=8.47.0-ext-ui";
+import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "./extension-actions.js?v=8.48.0-ext-panel";
 
 let B;
 const BUILTIN = [];
@@ -316,6 +316,24 @@ async function hostRpc(d, ctx, m) {
     case "runtime.openOptionsPage":
       if (!rec.pages?.options) throw new Error("This extension has no options page.");
       openExtPage(d, "options"); return true;
+    case "sidePanel.open": {
+      const slot = rec.pages?.sidepanel ? "sidepanel" : rec.pages?.popup ? "popup" : "";
+      if (!slot) throw new Error("This extension has no side panel page.");
+      // A docked panel replaces a popup the extension already opened.
+      if (extPanel?.id === d.id && extPanel.slot === slot) return true;
+      openExtPage(d, slot);
+      return true;
+    }
+    case "sidePanel.setOptions": {
+      if (p?.path != null && !rec.pages?.sidepanel && !rec.pages?.popup) throw new Error("This extension has no side panel page.");
+      st.sidePanel = { ...(st.sidePanel || {}), ...(p?.enabled === false ? { disabled: true } : { disabled: false }) };
+      return null;
+    }
+    case "sidePanel.getOptions":
+      // Deliberately no `enabled` key: hosts that answer with `enabled` are
+      // real Chrome, and extensions use that to choose popup vs side panel.
+      if (st.sidePanel?.disabled) return { path: "" };
+      return rec.pages?.sidepanel ? { path: rec.pages.sidepanel.path } : {};
     case "contextMenus.sync":
       if (!rec.permissions?.granted?.includes("contextMenus")) throw new Error("The contextMenus permission is required.");
       ctxMenus.set(d.id, (Array.isArray(p) ? p : []).slice(0, 30).map(i => ({ id: String(i.id).slice(0, 80), title: String(i.title || "").slice(0, 80), type: i.type === "separator" ? "separator" : "normal", parentId: i.parentId != null ? String(i.parentId) : "", contexts: (Array.isArray(i.contexts) ? i.contexts : ["page"]).map(String) })));
@@ -395,8 +413,9 @@ function openExtPage(d, slot) {
   if (!page) { toast(`${d?.name || "Extension"} has no ${slot} page`, { kind: "warn" }); return false; }
   closeExtPage(); closeFloating();
   const popup = slot === "popup";
+  const docked = slot === "sidepanel";
   const wrap = document.createElement("div");
-  wrap.className = `ext-page-host ${popup ? "is-popup" : "is-options"}`;
+  wrap.className = `ext-page-host ${popup ? "is-popup" : docked ? "is-sidepanel" : "is-options"}`;
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts allow-forms");
   frame.setAttribute("referrerpolicy", "no-referrer");
@@ -404,6 +423,15 @@ function openExtPage(d, slot) {
   frame.className = "ext-page-frame";
   frame.src = new URL("../ext-page/index.html", import.meta.url).href;
   wrap.appendChild(frame);
+  if (docked) {
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "ext-page-close";
+    close.setAttribute("aria-label", `Close ${rec.name} panel`);
+    close.textContent = "×";
+    close.addEventListener("click", () => closeExtPage());
+    wrap.appendChild(close);
+  }
   document.body.appendChild(wrap);
   const host = { slot, post: m => { try { frame.contentWindow?.postMessage(m, "*"); } catch {} } };
   if (!pageHosts.has(d.id)) pageHosts.set(d.id, new Set());
@@ -413,8 +441,11 @@ function openExtPage(d, slot) {
     if (ev.source !== frame.contentWindow) return;
     const m = ev.data; if (!m || typeof m !== "object") return;
     if (m.__veyraPageReady) {
-      host.post({ __veyraPageInit: { localStorage: load(PAGE_LS_KEY, {})[d.id] || {}, html: page.html, css: page.css, scripts: page.scripts, assets: page.assets, path: page.path, shim: buildExtensionShim({ ...rec, id: d.id, resources: { ...(rec.resources || {}), ...(page.assets || {}) }, startReason: "startup" }) } });
-    } else if (m.__veyraPageSize) { if (popup) frame.style.height = `${Math.max(80, Math.min(600, Number(m.__veyraPageSize.h) || 240))}px`; }
+      host.post({ __veyraPageInit: { localStorage: load(PAGE_LS_KEY, {})[d.id] || {}, html: page.html, css: page.css, scripts: page.scripts, assets: page.assets, path: page.path, query: page.query || "", shim: buildExtensionShim({ ...rec, id: d.id, resources: { ...(rec.resources || {}), ...(page.assets || {}) }, startReason: "startup" }) } });
+    } else if (m.__veyraPageSize) {
+      if (popup) frame.style.height = `${Math.max(80, Math.min(600, Number(m.__veyraPageSize.h) || 240))}px`;
+      else if (docked) frame.style.height = "100%";
+    }
     else if (m.__veyraPageStorage) { const all = load(PAGE_LS_KEY, {}); all[d.id] = m.__veyraPageStorage; save(PAGE_LS_KEY, all); }
     else if (m.__veyraPageClose) closeExtPage();
     else if (m.__veyraPageError) addLog("warn", `${rec.name} ${slot}: ${m.__veyraPageError}`);
@@ -778,7 +809,7 @@ function chromeCardMeta(e) {
   const bgState = backgroundStatusOf(e.id);
   const bg = e.backgroundKind ? chip(`${e.backgroundKind === "service_worker" ? "service worker" : "background"}: ${bgState}`, bgState === "error" ? "warn" : "ok") : chip("no background");
   const r = chromeRecord(e);
-  const open = [r.pages?.popup ? ["popup", "Open popup"] : null, r.pages?.options ? ["options", "Options"] : null].filter(Boolean).map(([slot, label]) => `<button type="button" class="btn sm" data-ext-open="${esc(e.id)}" data-ext-slot="${slot}">${label}</button>`).join("");
+  const open = [r.pages?.popup ? ["popup", "Open popup"] : null, r.pages?.sidepanel ? ["sidepanel", "Open panel"] : null, r.pages?.options ? ["options", "Options"] : null].filter(Boolean).map(([slot, label]) => `<button type="button" class="btn sm" data-ext-open="${esc(e.id)}" data-ext-slot="${slot}">${label}</button>`).join("");
   const menus = (ctxMenus.get(e.id) || []).filter(i => i.type === "normal" && i.title && !i.parentId).map(i => `<button type="button" class="btn ghost sm" data-ext-menu="${esc(e.id)}" data-ext-item="${esc(i.id)}">${esc(i.title.replace(/%s/g, "selection"))}</button>`).join("");
   const cmds = Object.entries(r.commands || {}).filter(([, c]) => c.suggestedKey).map(([n, c]) => `<span class="ext-tag" title="${esc(c.description || n)}">${esc(c.suggestedKey)}</span>`).join("");
   const extra = (open || menus || cmds) ? `<div class="ext-actions">${open}${menus}${cmds}</div>` : "";
@@ -807,6 +838,10 @@ function runExtension(id) {
   const rec = chromeRecord(extension);
   const popup = rec.pages?.popup && stateOf(id).popup !== "";
   if (popup && extension.enabled) { if (extPanel?.id === id && extPanel.slot === "popup") closeExtPage(); else openExtPage(extension, "popup"); return; }
+  // A side_panel extension has no popup by design; clicking its icon should
+  // dock the panel instead of doing nothing.
+  const docked = rec.pages?.sidepanel && stateOf(id).sidepanel !== "";
+  if (docked && extension.enabled) { if (extPanel?.id === id && extPanel.slot === "sidepanel") closeExtPage(); else openExtPage(extension, "sidepanel"); return; }
   const unavailable = actionAvailability({ ...extension, pages: rec.pages }, backgroundStatusOf(id));
   if (unavailable || !fireActionClick(extension)) toast(unavailable || "Extension action could not run", { kind: "warn" });
 }

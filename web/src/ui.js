@@ -2,7 +2,7 @@ import {
   API, $, qsa, esc, hostOf, displayUrl, uid, fmtClock, timeAgo, letterIcon, debounce, isMac, settings, saveSettings, load, save,
   api, auth, setAuth, isAdmin, hooks, toast, promptDialog, openFloating, closeFloating, ctxMenu, engineName, addLog, copyText, VERSION, migrateSettings, INCOGNITO, APP_BASE
 } from "./core.js?v=8.36.1-resilience";
-import { initExtensions } from "./extensions.js?v=8.47.0-ext-ui";
+import { initExtensions } from "./extensions.js?v=8.48.0-ext-panel";
 import { initSettings } from "./settings.js?v=8.47.0-ext-ui";
 import { originalSiteUrl } from "./site-recovery.js?v=1";
 import { accountDestination } from "./account-navigation.js?v=2";

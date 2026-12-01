@@ -88,9 +88,38 @@ export function bundleModules(files, entry) {
 }
 
 /** Use the bundler only when the file actually uses module syntax. */
-export function prepareScript(files, path) {
+const IMPORT_CALL = /\bimportScripts\s*\(([^)]*)\)\s*;?/g;
+
+/**
+ * Classic MV3 workers pull shared files in with importScripts("lib/x.js").
+ * A blob worker has no extension origin, so a relative path can never resolve
+ * there. Inline every referenced file at the call site instead: same order,
+ * same globals, no network.
+ */
+function expandImportScripts(files, path, base = path, seen = new Set(), depth = 0) {
   const code = files[path];
   if (typeof code !== "string") throw new Error(`Missing script: ${path}`);
+  if (depth > 8) throw new Error(`importScripts() nests too deeply at ${path}.`);
+  if (seen.has(path)) return "";
+  seen.add(path);
+  return code.replace(IMPORT_CALL, match => {
+    const specs = [...match.matchAll(/["']([^"']+)["']/g)].map(m => m[1]);
+    if (!specs.length) return match;
+    return specs.map(spec => {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(spec)) return `/* remote import skipped: ${spec} */`;
+      const target = resolvePath(base, spec);
+      if (typeof files[target] !== "string") throw new Error(`importScripts() could not find ${spec} (from ${path}).`);
+      return expandImportScripts(files, target, base, seen, depth + 1);
+    }).join("\n");
+  });
+}
+
+export function prepareScript(files, path) {
+  const raw = files[path];
+  if (typeof raw !== "string") throw new Error(`Missing script: ${path}`);
+  IMPORT_CALL.lastIndex = 0;
+  const code = IMPORT_CALL.test(raw) ? expandImportScripts(files, path) : raw;
+  IMPORT_CALL.lastIndex = 0;
   return hasModuleSyntax(code) ? bundleModules(files, path) : code;
 }
 

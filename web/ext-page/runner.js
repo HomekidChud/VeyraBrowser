@@ -79,7 +79,9 @@
     started = true;
     installStorage(init.localStorage);
     // Many extensions pick the view from location.pathname (for example /options.html).
-    try { history.replaceState(null, "", "/" + String(init.path || "").replace(/^\/+/, "")); } catch (e) { try { console.error("EXT-PATH", e.message); } catch (x) {} }
+    var pagePath = "/" + String(init.path || "").replace(/^\/+/, "");
+    if (init.query) pagePath += "?" + String(init.query).replace(/^\?/, "");
+    try { history.replaceState(null, "", pagePath); } catch (e) { try { console.error("EXT-PATH", e.message); } catch (x) {} }
     var doc = new DOMParser().parseFromString(String(init.html || ""), "text/html");
     document.title = doc.title || "Extension";
     if (doc.documentElement.lang) document.documentElement.lang = doc.documentElement.lang;

@@ -22,7 +22,7 @@
   const stylesheet = document.createElement("link");
   stylesheet.rel = "stylesheet"; stylesheet.href = `${base}styles/style.css?v=8.36.0-workbench`; document.head.appendChild(stylesheet);
   const extStyle = document.createElement("link");
-  extStyle.rel = "stylesheet"; extStyle.href = `${base}styles/extensions.css?v=1`; document.head.appendChild(extStyle);
+  extStyle.rel = "stylesheet"; extStyle.href = `${base}styles/extensions.css?v=8.48.0-ext-panel`; document.head.appendChild(extStyle);
   const studioStyle = document.createElement("link");
   studioStyle.rel = "stylesheet"; studioStyle.href = `${base}styles/studio.css?v=3`; document.head.appendChild(studioStyle);
   const deckStyle = document.createElement("link");

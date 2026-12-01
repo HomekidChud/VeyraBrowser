@@ -60,13 +60,13 @@ const mv3Files = {
   assert.equal(rec.background.type, "module");
   assert.equal(rec.background.scripts[0], mv3Files["sw.js"]);
 
-  assert.deepEqual(rec.permissions.granted, ["storage"]);
-  assert.deepEqual(rec.permissions.unsupported, ["tabs", "clipboardRead"]);
+  assert.deepEqual(rec.permissions.granted, ["storage", "tabs"]);
+  assert.deepEqual(rec.permissions.unsupported, ["clipboardRead"]);
   assert.deepEqual(rec.permissions.denied.sort(), ["cookies", "debugger", "management", "nativeMessaging", "webRequest"]);
   assert.deepEqual(rec.hostPermissions, ["*://example.com/*"]);
   assert.ok(rec.warnings.some(w => w.includes('"cookies" is disabled')));
   assert.ok(rec.warnings.some(w => w.includes('"webRequest" is disabled')));
-  assert.ok(rec.warnings.some(w => w.includes('"tabs" has no Veyra implementation')));
+  assert.ok(!rec.warnings.some(w => w.includes('"tabs" has no Veyra implementation')));
 
   assert.equal(rec.action.defaultTitle, "Enhance");
   assert.deepEqual(rec.action.defaultIcon, { 16: "icons/48.png" });
@@ -144,9 +144,9 @@ const mv3Files = {
   assert.equal(rec.enabled, true);
   assert.doesNotThrow(() => classifyPermissions(dangerous));
 
-  const ok = classifyPermissions(["storage", "unlimitedStorage", "alarms", "tabs"]);
-  assert.deepEqual(ok.granted.sort(), ["alarms", "storage", "unlimitedStorage"]);
-  assert.deepEqual(ok.unsupported.sort(), ["tabs"]);
+  const ok = classifyPermissions(["storage", "unlimitedStorage", "alarms", "tabs", "scripting", "sidePanel"]);
+  assert.deepEqual(ok.granted.sort(), ["alarms", "scripting", "sidePanel", "storage", "tabs", "unlimitedStorage"]);
+  assert.deepEqual(ok.unsupported, []);
 }
 
 {

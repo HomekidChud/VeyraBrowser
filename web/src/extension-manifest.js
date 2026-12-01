@@ -1,11 +1,11 @@
 const str = (v, max) => String(v ?? "").trim().slice(0, max);
 const arr = v => Array.isArray(v) ? v : [];
 
-import { prepareScript, buildExtensionPage, parseServerList } from "./extension-bundle.js";
+import { prepareScript, buildExtensionPage, parseServerList } from "./extension-bundle.js?v=8.48.0-ext-panel";
 
 export const RUN_AT_VALUES = ["document_start", "document_end", "document_idle"];
 
-export const SUPPORTED_PERMISSIONS = new Set(["storage", "unlimitedStorage", "alarms", "contextMenus", "activeTab"]);
+export const SUPPORTED_PERMISSIONS = new Set(["storage", "unlimitedStorage", "alarms", "contextMenus", "activeTab", "tabs", "scripting", "sidePanel"]);
 
 export const DENIED_PERMISSIONS = new Set([
   "nativeMessaging", "cookies", "webRequest", "webRequestBlocking", "webRequestAuthProvider",
@@ -234,7 +234,7 @@ export function parseChromeManifest(manifest, files = {}) {
       let bundled = code;
       try { bundled = prepareScript(files, String(bg.service_worker)); } catch (e) { warnings.push(`Service worker could not be bundled: ${e.message}`); }
       background = { kind: "service_worker", serviceWorker: String(bg.service_worker), type: String(bg.type || "classic"), scripts: [bundled] };
-      if (/\bimportScripts\s*\(\s*["']/.test(code)) warnings.push("The background code calls importScripts() with a relative path, which blob workers cannot resolve.");
+      if (/\bimportScripts\s*\(\s*["']/.test(code)) warnings.push("importScripts() calls were inlined into the background worker.");
     } else if (arr(bg.scripts).length) {
       if (mv === 3) warnings.push("MV3 manifests should use background.service_worker; treating background.scripts as classic scripts.");
       const scripts = readFiles(files, bg.scripts, "background script", true);
@@ -248,14 +248,21 @@ export function parseChromeManifest(manifest, files = {}) {
 
   const actionPopup = (manifest.action || manifest.browser_action)?.default_popup;
   const optionsPath = manifest.options_ui?.page || manifest.options_page || null;
+  // MV3 side_panel (and the Firefox-shaped sidebar_action) is a full-height
+  // docked surface, not a popup: same build, different slot in the host.
+  const sidePanelPath = manifest.side_panel?.default_path || manifest.sidebar_action?.default_panel || null;
   const pageSources = {};
   const pages = {};
-  for (const [slot, path] of [["popup", actionPopup], ["options", optionsPath]]) {
-    if (!path) continue;
-    const built = buildExtensionPage(files, String(path));
-    if (!built) { warnings.push(`The ${slot} page "${path}" is missing from the bundle.`); continue; }
+  for (const [slot, spec] of [["popup", actionPopup], ["options", optionsPath], ["sidepanel", sidePanelPath]]) {
+    if (!spec) continue;
+    // Manifest paths may carry a query (?view=settings) or hash; the file is
+    // resolved without it, and the rest is replayed into location.
+    const [path, ...rest] = String(spec).split(/[?#]/);
+    const query = String(spec).includes("?") ? rest.join("?") : "";
+    const built = buildExtensionPage(files, path);
+    if (!built) { warnings.push(`The ${slot} page "${spec}" is missing from the bundle.`); continue; }
     warnings.push(...built.warnings);
-    pages[slot] = { path: String(path), html: built.html, css: built.css, scripts: built.scripts, assets: built.assets };
+    pages[slot] = { path, query, html: built.html, css: built.css, scripts: built.scripts, assets: built.assets };
   }
   const serverFile = Object.keys(files).find(k => /(^|\/)veyra-servers\.json$/.test(k));
   const servers = serverFile ? parseServerList(files[serverFile]) : [];
@@ -665,7 +672,7 @@ export function buildExtensionShim(ext) {
   }
   // Namespaces that big extensions probe at startup. They accept every call and never fire, so the
   // extension boots instead of crashing; features that need real browser internals stay inactive.
-  var LENIENT = { webRequest: 1, webNavigation: 1, idle: 1, notifications: 1, declarativeNetRequest: 1, offscreen: 1, cookies: 1, windows: 1, downloads: 1, management: 1, sidePanel: 1, browsingData: 1, history: 1, bookmarks: 1, topSites: 1, tts: 1, power: 1, system: 1, runtimeExtra: 1, extension: 1, declarativeContent: 1, proxy: 1, privacy: 1, search: 1, sessions: 1, fontSettings: 1, identity: 1, gcm: 1, instanceID: 1 };
+  var LENIENT = { webRequest: 1, webNavigation: 1, idle: 1, notifications: 1, declarativeNetRequest: 1, offscreen: 1, cookies: 1, windows: 1, downloads: 1, management: 1, browsingData: 1, history: 1, bookmarks: 1, topSites: 1, tts: 1, power: 1, system: 1, runtimeExtra: 1, extension: 1, declarativeContent: 1, proxy: 1, privacy: 1, search: 1, sessions: 1, fontSettings: 1, identity: 1, gcm: 1, instanceID: 1 };
   function lenientEvent() {
     var set = new Set();
     return { addListener: function (fn) { if (typeof fn === "function") set.add(fn); }, removeListener: function (fn) { set.delete(fn); }, hasListener: function (fn) { return set.has(fn); }, hasListeners: function () { return set.size > 0; }, addRules: function () {}, removeRules: function () {}, getRules: function (a, cb) { var f = typeof a === "function" ? a : cb; if (f) f([]); } };
@@ -740,10 +747,22 @@ export function buildExtensionShim(ext) {
       return rpc("scripting.executeScript", details || {}).then(function (r) { if (cb) { cb(r || []); return undefined; } return r || []; }, function (e) { if (cb) { lastError = { message: e.message }; cb([]); } });
     }
   };
+  // side_panel is real here: open() docks the extension's panel page, and the
+  // options are remembered per extension so getOptions() answers truthfully.
+  var sidePanel = {
+    open: function (options, cb) {
+      return rpc("sidePanel.open", options || {}).then(function (v) { if (typeof cb === "function") cb(v); return v; }, function (e) { if (typeof cb === "function") { lastError = { message: e.message }; cb(); } });
+    },
+    setOptions: function (options, cb) { return rpc("sidePanel.setOptions", options || {}).then(function (v) { if (typeof cb === "function") cb(v); return v; }); },
+    getOptions: function (options, cb) { return rpc("sidePanel.getOptions", options || {}).then(function (v) { if (typeof cb === "function") cb(v); return v; }); },
+    setPanelBehavior: function (behavior, cb) { return settle(Promise.resolve(), typeof behavior === "function" ? behavior : cb); },
+    getPanelBehavior: function (cb) { return settle(Promise.resolve({ openPanelOnActionClick: false }), cb); }
+  };
   var base = {
     runtime: runtime,
     tabs: tabs,
     scripting: scripting,
+    sidePanel: sidePanel,
     action: action,
     browserAction: action,
     i18n: {
