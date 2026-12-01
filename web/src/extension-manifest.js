@@ -25,7 +25,7 @@ export function classifyPermissions(list) {
   return { granted, denied, unsupported };
 }
 
-export const FOLDER_LIMITS = { maxFiles: 3000, maxFileKb: 8192, maxBinaryKb: 1536, maxTotalKb: 49152 };
+export const FOLDER_LIMITS = { maxFiles: 50000, maxFileKb: 512 * 1024, maxBinaryKb: 64 * 1024, maxTotalKb: 4 * 1024 * 1024 };
 
 const JUNK_FOLDER = /(^|\/)(\.git|__MACOSX|node_modules|\.DS_Store|\.idea|\.vscode)(\/|$)/i;
 
@@ -1049,6 +1049,7 @@ export function buildUserScriptSource(extId, scriptId, code, world = {}) {
     id: EXT, lastError: null,
     getURL: function (p) { return "chrome-extension://" + EXT + "/" + String(p || "").replace(/^\\/+/, ""); },
     getManifest: function () { return {}; },
+    getPlatformInfo: function (cb) { var r = { os: "linux", arch: "x86-64", nacl_arch: "x86-64" }; if (cb) { cb(r); return undefined; } return Promise.resolve(r); },
     sendMessage: function () {
       var a = Array.prototype.slice.call(arguments);
       if (a.length > 1 && typeof a[0] === "string" && typeof a[1] === "object") a.shift();
@@ -1062,10 +1063,14 @@ export function buildUserScriptSource(extId, scriptId, code, world = {}) {
     onMessage: { addListener: function (fn) { if (typeof fn === "function") set.add(fn); }, removeListener: function (fn) { set.delete(fn); }, hasListener: function (fn) { return set.has(fn); } },
     connect: function () { var n = { addListener: function () {}, removeListener: function () {} }; return { name: "", postMessage: function () {}, disconnect: function () {}, onMessage: n, onDisconnect: n }; }
   };
-  var chromeObj = { runtime: runtime, i18n: { getMessage: function () { return ""; }, getUILanguage: function () { return "en"; } }, extension: { getURL: runtime.getURL } };
+  var chromeObj = { runtime: runtime, i18n: { getMessage: function () { return ""; }, getUILanguage: function () { return "en"; } }, extension: { getURL: runtime.getURL, inIncognitoContext: false }, offscreen: undefined };
   try {
-    var run = new Function("chrome", "browser", ${JSON.stringify(String(code))} + "\n//# sourceURL=veyra-userscript-" + SID.replace(/[^\\w-]/g, "") + ".js");
-    run.call(window, chromeObj, chromeObj);
+    var run = new Function("chrome", "browser", ${JSON.stringify(String(code))} + "\\n//# sourceURL=veyra-userscript-" + SID.replace(/[^\\w-]/g, "") + ".js");
+    // Many extensions read globalThis.chrome while they start, so expose the extension API for the synchronous start-up only.
+    var hadChrome = Object.prototype.hasOwnProperty.call(window, "chrome"), prevChrome = window.chrome, hadBrowser = Object.prototype.hasOwnProperty.call(window, "browser"), prevBrowser = window.browser;
+    try { Object.defineProperty(window, "chrome", { value: chromeObj, configurable: true, writable: true }); Object.defineProperty(window, "browser", { value: chromeObj, configurable: true, writable: true }); } catch (e) {}
+    try { run.call(window, chromeObj, chromeObj); }
+    finally { try { if (hadChrome) window.chrome = prevChrome; else delete window.chrome; if (hadBrowser) window.browser = prevBrowser; else delete window.browser; } catch (e) {} }
   } catch (e) { try { console.error("[veyra userscript " + SID + "]", e); } catch (e2) {} }
 })();`;
 }
