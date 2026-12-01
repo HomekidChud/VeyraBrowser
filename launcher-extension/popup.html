@@ -4,47 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Veyra Browser</title>
-  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="ui.css">
   <script type="module" src="popup.js"></script>
 </head>
 <body>
-  <main>
-    <header class="masthead">
+  <main class="popup">
+    <header class="app-head">
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="m7 8.5 9 16 9-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="8.5" r="2.4" fill="currentColor"/></svg>
-      <p>Veyra</p>
-      <span class="version" id="version"></span>
+      <div class="titles"><p class="title">Veyra</p><p class="small muted">Launcher</p></div>
+      <span class="badge" id="version"></span>
     </header>
 
-    <button class="server-pill" id="server" type="button" title="Server status. Click to recheck.">
-      <i id="server-dot" aria-hidden="true"></i><span id="server-text">Checking servers…</span>
+    <button class="status-pill" id="server" type="button" title="Server status. Click to recheck.">
+      <i class="dot wait" id="server-dot" aria-hidden="true"></i><span class="grow" id="server-text">Checking servers…</span>
     </button>
 
-    <section class="current" id="current" hidden>
+    <section class="card" id="current" hidden>
+      <p class="eyebrow">This page</p>
       <p class="current-url" id="current-url"></p>
-      <div class="row">
-        <button class="open-button" id="open-veyra" type="button">Open in Veyra <span aria-hidden="true">↗</span></button>
-        <button class="open-button secondary" id="open-direct" type="button">Open directly</button>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="open-veyra" type="button">Open in Veyra <span aria-hidden="true">↗</span></button>
+        <button class="btn btn-secondary" id="open-direct" type="button">Open directly</button>
       </div>
     </section>
 
-    <form class="open-site" id="open-site" novalidate>
-      <label for="site-address">Go to a site or search</label>
-      <input id="site-address" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com or a search" aria-describedby="site-error">
-      <p class="site-error" id="site-error" role="status"></p>
-      <div class="row">
-        <button class="open-button" type="submit">Open in Veyra <span aria-hidden="true">↗</span></button>
-        <button class="open-button secondary" id="direct-btn" type="button">Open directly</button>
+    <form class="card search-box" id="open-site" novalidate>
+      <label class="field" for="site-address"><span>Go to a site or search</span>
+        <input class="input" id="site-address" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="example.com or a search" aria-describedby="site-error">
+      </label>
+      <p class="field-error" id="site-error" role="status"></p>
+      <div class="btn-row">
+        <button class="btn btn-primary" type="submit">Open in Veyra <span aria-hidden="true">↗</span></button>
+        <button class="btn btn-secondary" id="direct-btn" type="button">Open directly</button>
       </div>
     </form>
 
-    <h2 id="shortcuts-title">Quick shortcuts</h2>
-    <nav class="destinations" aria-labelledby="shortcuts-title">
-      <a class="destination" href="https://www.msn.com/play" target="_blank" rel="noopener noreferrer"><span class="tile" aria-hidden="true">M</span><span class="destination-copy"><strong>Open MSN Play directly</strong><small>Sign in with Microsoft on MSN</small></span><span class="arrow" aria-hidden="true">↗</span></a>
-      <a class="destination" href="https://accounts.google.com/" target="_blank" rel="noopener noreferrer"><span class="tile" aria-hidden="true">G</span><span class="destination-copy"><strong>Sign in to Google</strong><small>accounts.google.com</small></span><span class="arrow" aria-hidden="true">↗</span></a>
-      <a class="destination" href="https://github.com/login" target="_blank" rel="noopener noreferrer"><span class="tile" aria-hidden="true">&lt;/&gt;</span><span class="destination-copy"><strong>Sign in to GitHub</strong><small>github.com</small></span><span class="arrow" aria-hidden="true">↗</span></a>
-    </nav>
+    <section>
+      <h2 class="eyebrow" id="shortcuts-title" style="margin-block-end:8px">Quick shortcuts</h2>
+      <nav class="list" aria-labelledby="shortcuts-title">
+        <a class="row-link" href="https://www.msn.com/play" target="_blank" rel="noopener noreferrer"><span class="tile" aria-hidden="true">M</span><span class="copy"><strong>Open MSN Play directly</strong><small>Sign in with Microsoft on MSN</small></span><span class="arrow" aria-hidden="true">↗</span></a>
+        <a class="row-link" href="https://accounts.google.com/" target="_blank" rel="noopener noreferrer"><span class="tile" aria-hidden="true">G</span><span class="copy"><strong>Sign in to Google</strong><small>accounts.google.com</small></span><span class="arrow" aria-hidden="true">↗</span></a>
+        <a class="row-link" href="https://github.com/login" target="_blank" rel="noopener noreferrer"><span class="tile" aria-hidden="true">&lt;/&gt;</span><span class="copy"><strong>Sign in to GitHub</strong><small>github.com</small></span><span class="arrow" aria-hidden="true">↗</span></a>
+      </nav>
+    </section>
 
-    <footer class="links">
+    <footer class="popup-foot">
       <a href="#" id="open-app">Open Veyra Browser <span aria-hidden="true">↗</span></a>
       <a href="#" id="open-options">Servers &amp; settings</a>
     </footer>

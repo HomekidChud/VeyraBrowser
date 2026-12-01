@@ -3,27 +3,33 @@ import { KINDS, normalizeApi, DEFAULT_LOCAL } from "./lib/servers.js";
 import { normalizeFrontend } from "./lib/urls.js";
 
 const $ = id => document.getElementById(id);
-const msg = text => { $("msg").textContent = text; };
+const msg = text => { const el = $("msg"); el.textContent = text; el.classList.toggle("ok", text === "Saved."); };
 let settings, health = new Map();
 $("version").textContent = `v${ext.runtime.getManifest().version}`;
 
 function row(sv, i) {
   const el = document.createElement("div");
-  el.className = "srv"; el.dataset.i = i;
-  el.innerHTML = `<input type="checkbox" data-f="enabled" aria-label="Enabled">
-    <input type="text" data-f="name" placeholder="Name" aria-label="Name">
-    <input type="text" data-f="url" placeholder="https://my-server.onrender.com" spellcheck="false" aria-label="URL">
-    <select data-f="kind" aria-label="Service">${KINDS.map(k => `<option value="${k}">${k}</option>`).join("")}</select>
-    <input type="text" data-f="priority" inputmode="numeric" aria-label="Priority">
-    <span class="status ${health.get(sv.url)?.ok ? "up" : health.has(sv.url) ? "down" : ""}"></span>
-    <button type="button" data-del aria-label="Remove server">Remove</button>`;
+  el.className = "server srv"; el.dataset.i = i;
+  el.innerHTML = `<div class="server-top">
+      <label class="switch"><input type="checkbox" data-f="enabled" aria-label="Enabled"><span class="track"></span><span class="label">Enabled</span></label>
+      <span class="health status ${health.get(sv.url)?.ok ? "up" : health.has(sv.url) ? "down" : ""}"></span>
+    </div>
+    <div class="server-fields">
+      <label class="field"><span>Name</span><input class="input" type="text" data-f="name" placeholder="Name"></label>
+      <label class="field"><span>URL</span><input class="input" type="text" data-f="url" placeholder="https://my-server.onrender.com" spellcheck="false"></label>
+      <div class="pair">
+        <label class="field"><span>Service</span><select class="select" data-f="kind">${KINDS.map(k => `<option value="${k}">${k}</option>`).join("")}</select></label>
+        <label class="field"><span>Priority</span><input class="input" type="text" data-f="priority" inputmode="numeric"></label>
+      </div>
+    </div>
+    <div class="btn-row start"><button type="button" class="btn btn-danger btn-sm" data-del>Remove server</button></div>`;
   el.querySelector('[data-f="enabled"]').checked = sv.enabled;
   el.querySelector('[data-f="name"]').value = sv.name;
   el.querySelector('[data-f="url"]').value = sv.url;
   el.querySelector('[data-f="kind"]').value = sv.kind;
   el.querySelector('[data-f="priority"]').value = sv.priority;
   const h = health.get(sv.url);
-  el.querySelector(".status").textContent = h ? (h.ok ? `up ${h.ms} ms` : "down") : "";
+  el.querySelector(".status").innerHTML = h ? `<i class="dot ${h.ok ? "up" : "down"}"></i>${h.ok ? `Up · ${h.ms} ms` : "Down"}` : "";
   el.querySelector("[data-del]").onclick = () => { collect(); settings.servers.splice(i, 1); draw(); };
   return el;
 }
@@ -34,7 +40,7 @@ function draw() {
   $("pinned").innerHTML = `<option value="">—</option>` + settings.servers.map(s => `<option value="${s.id}">${s.name.replace(/[<&]/g, "")}</option>`).join("");
   $("pinned").value = settings.pinned;
   const list = $("list"); list.replaceChildren(...settings.servers.map(row));
-  if (!settings.servers.length) list.innerHTML = `<p class="hint">No extra servers. Add Render, Fly.io, Railway, Koyeb or your own server.</p>`;
+  if (!settings.servers.length) list.innerHTML = `<p class="empty">No extra servers. Add Render, Fly.io, Railway, Koyeb or your own server.</p>`;
 }
 
 function collect() {

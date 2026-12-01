@@ -36,7 +36,7 @@ for (const origin of launcher.host_permissions) assert.doesNotMatch(origin, /^(\
 const popup = readFileSync(new URL("../launcher-extension/popup.html", import.meta.url), "utf8");
 assert.match(launcher.content_security_policy.extension_pages, /script-src 'self'.*form-action 'none'/);
 assert.match(popup, /<script type="module" src="popup\.js"><\/script>/);
-assert.match(popup, /<form class="open-site" id="open-site" novalidate>/);
+assert.match(popup, /<form class="card search-box" id="open-site" novalidate>/);
 assert.match(popup, /Open directly/);
 assert.doesNotMatch(popup, /javascript:/i);
 assert.equal(directSiteUrl("  HTTPS://example.org/login?next=%2Fdocs#account  "), "https://example.org/login?next=%2Fdocs#account");

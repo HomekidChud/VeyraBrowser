@@ -6,7 +6,7 @@ import {
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
-import { initUI } from "./ui.js?v=8.46.0-ext-pages";
+import { initUI } from "./ui.js?v=8.47.0-ext-ui";
 import { initDevtools } from "./devtools.js?v=8.44.10-diagnostics";
 import { maybeOfferRenew } from "./renew.js?v=8.36.0-workbench";
 import { accountDestination, GOOGLE_SIGN_IN, withGitHubSignupBookmark } from "./account-navigation.js?v=2";
@@ -31,7 +31,7 @@ let adminModulePromise = null;
 let adminModuleRetries = 0;
 function ensureAdminModule() {
 
-  const url = "./admin.js?v=8.46.0-ext-pages";
+  const url = "./admin.js?v=8.47.0-ext-ui";
   adminModulePromise ||= import(adminModuleRetries ? `${url}&retry=${adminModuleRetries}` : url).catch(error => {
     adminModulePromise = null;
     adminModuleRetries++;

@@ -12,12 +12,12 @@ const frontend = getFrontend();
 
 function renderStatus(status, settings) {
   const dot = $("server-dot"), text = $("server-text");
-  if (!status) { dot.className = "wait"; text.textContent = "Checking servers…"; return; }
+  if (!status) { dot.className = "dot wait"; text.textContent = "Checking servers…"; return; }
   if (status.active) {
     const local = settings?.mode === "local" ? " (local)" : "";
     const up = status.results.filter(r => r.ok).length;
-    dot.className = "up"; text.textContent = `${new URL(status.active).host}${local} · ${up}/${status.results.length} up`;
-  } else { dot.className = "down"; text.textContent = "All servers unreachable"; }
+    dot.className = "dot up"; text.textContent = `${new URL(status.active).host}${local} · ${up}/${status.results.length} up`;
+  } else { dot.className = "dot down"; text.textContent = "All servers unreachable"; }
 }
 
 async function recheck() {
