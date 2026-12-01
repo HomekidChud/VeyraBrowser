@@ -189,10 +189,19 @@ export async function selectApiEndpoint({
   // Probe even a single configured backend. Without this, a suspended primary
   // would boot the gate and look like an access-policy failure instead of a
   // clean "all servers are down" state.
-  const probes = await Promise.all(candidates.map(api => probeApiEndpoint(api, {
-    fetchImpl, timeoutMs: cfg.timeoutMs
-  })));
-  const healthyList = candidates.filter((_, index) => probes[index]);
+  // Probe in priority order and stop at the first healthy backend. Probing
+  // every candidate in parallel logs CORS/network errors for backups that are
+  // unreachable from this network, even though the primary answered.
+  let healthyList;
+  if (cfg.rotate) {
+    const probes = await Promise.all(candidates.map(api => probeApiEndpoint(api, { fetchImpl, timeoutMs: cfg.timeoutMs })));
+    healthyList = candidates.filter((_, index) => probes[index]);
+  } else {
+    healthyList = [];
+    for (const api of candidates) {
+      if (await probeApiEndpoint(api, { fetchImpl, timeoutMs: cfg.timeoutMs })) { healthyList.push(api); break; }
+    }
+  }
   let healthy = healthyList[0];
   if (cfg.rotate && healthyList.length > 1) {
     // Rotation: stay on this tab's previous pick while it is healthy, otherwise pick a random healthy server.

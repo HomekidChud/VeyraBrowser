@@ -6,7 +6,7 @@ import {
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
-import { initUI } from "./ui.js?v=8.47.0-ext-ui";
+import { initUI } from "./ui.js?v=8.48.1-main-fixes";
 import { initDevtools } from "./devtools.js?v=8.44.10-diagnostics";
 import { maybeOfferRenew } from "./renew.js?v=8.36.0-workbench";
 import { accountDestination, GOOGLE_SIGN_IN, withGitHubSignupBookmark } from "./account-navigation.js?v=2";
@@ -31,7 +31,7 @@ let adminModulePromise = null;
 let adminModuleRetries = 0;
 function ensureAdminModule() {
 
-  const url = "./admin.js?v=8.47.0-ext-ui";
+  const url = "./admin.js?v=8.48.1-main-fixes";
   adminModulePromise ||= import(adminModuleRetries ? `${url}&retry=${adminModuleRetries}` : url).catch(error => {
     adminModulePromise = null;
     adminModuleRetries++;
@@ -373,7 +373,7 @@ const tabById = id => state.tabs.find(t => t.id === id) || null;
 function tabIconHtml(t) {
   if (t.loading) return `<span class="spin"></span>`;
   if (t.view !== "page") return `<svg><use href="#${INTERNAL[t.view]?.icon || "i-globe"}"/></svg>`;
-  if (t.favicon && state.session) return `<img src="${esc(proxyUrl(t.favicon, "resource", state.session.id))}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('b'),{textContent:'${esc(letterIcon(t.url).letter)}'}))">`;
+  if (t.favicon && state.session) return `<img src="${esc(proxyUrl(t.favicon, "resource", state.session.id))}" alt="" data-veyra-favicon="${esc(letterIcon(t.url).letter)}">`;
   const li = letterIcon(t.url); return `<b style="display:grid;place-items:center;width:16px;height:16px;border-radius:4px;background:${li.color};color:#fff;font-size:10px">${esc(li.letter)}</b>`;
 }
 let renderedTabMarkup = null;
@@ -4281,6 +4281,23 @@ async function boot() {
     startIncognitoAddressRotation();
 
     addLog("info", `Veyra ${VERSION} ready · API ${API}`);
-  } catch (e) { $("fatalOverlay").classList.remove("hidden"); $("fatalMessage").textContent = e.stack || e.message; console.error(e); }
+  } catch (e) { showFatal(e); }
+}
+// CSP forbids inline handlers, so a failed tab favicon falls back to its
+// letter badge from a delegated capture listener instead.
+document.addEventListener("error", event => {
+  const img = event.target;
+  if (!(img instanceof HTMLImageElement) || !img.dataset.veyraFavicon) return;
+  const badge = document.createElement("b");
+  badge.textContent = img.dataset.veyraFavicon;
+  img.replaceWith(badge);
+}, true);
+function showFatal(error) {
+  const overlay = $("fatalOverlay"), message = $("fatalMessage"), reload = $("fatalReload");
+  if (!overlay) return;
+  overlay.classList.remove("hidden");
+  if (message) message.textContent = error?.stack || error?.message || String(error);
+  if (reload && !reload.dataset.wired) { reload.dataset.wired = "1"; reload.addEventListener("click", () => location.reload()); }
+  console.error(error);
 }
 boot();

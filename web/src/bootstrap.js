@@ -1,6 +1,6 @@
 /* Global startup shared by root and /browse entry pages. */
 (() => {
-  document.title = "/web";
+  document.title = "Veyra";
   const knownRoutes = /^(.*?)\/(?:browse|search|calculator|downloads|history|extensions|settings|vpn|dev|admin|console|resources|links|incognito|cast|internet)(?:\/.*)?$/;
   const match = location.pathname.match(knownRoutes);
   const base = match ? `${match[1]}/` : location.pathname.replace(/[^/]*$/, "");
@@ -46,14 +46,14 @@
     gateScript.onload = async () => {
       const unlocked = await (window.veyraGateCheck ? window.veyraGateCheck() : Promise.resolve(true));
       if (!unlocked) return;
-      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.47.0-ext-ui`; document.body.appendChild(app);
+      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.48.1-main-fixes`; document.body.appendChild(app);
       if (location.protocol === "https:" && "serviceWorker" in navigator) {
         const privateWindow = new URLSearchParams(location.search).get("incognito") === "1";
         if (!privateWindow) navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {});
       }
     };
     gateScript.onerror = () => {
-      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.47.0-ext-ui`; document.body.appendChild(app);
+      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.48.1-main-fixes`; document.body.appendChild(app);
     };
     document.head.appendChild(gateScript);
   };
@@ -61,7 +61,7 @@
   // The static shell is deliberately hosted independently of the API. Probe
   // the configured primary/backup origins before the gate and app start, so a
   // suspended or crashed primary does not leave every browser pointed at it.
-  const endpointModule = `${base}src/api-endpoints.js?v=8.47.0-ext-ui`;
+  const endpointModule = `${base}src/api-endpoints.js?v=8.48.1-main-fixes`;
   const showApiUnavailable = () => {
     document.title = "Veyra — switching servers";
     document.documentElement.dataset.theme = document.documentElement.dataset.theme || "dark";
@@ -92,8 +92,13 @@
     // if it is still unavailable, so this cannot strand the user on a blank tab.
     setTimeout(() => { try { location.reload(); } catch {} }, 15000);
   };
+  // Resolve config/boot.json against the app root, not the current route:
+  // deep links like /web/browse/ would otherwise request
+  // /web/browse/config/boot.json and 404 on every load.
+  const appRoot = new URL(base, location.href).href;
   const chooseEndpoint = import(endpointModule)
-    .then(module => module.selectApiEndpoint())
+    .then(module => module.loadFailoverConfig({ baseUrl: appRoot })
+      .then(config => module.selectApiEndpoint({ config })))
     .catch(() => null);
   chooseEndpoint.then(() => {
     if (globalThis.__VEYRA_API_READY__ === false) { showApiUnavailable(); return; }
