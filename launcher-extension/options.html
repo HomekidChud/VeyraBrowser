@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Veyra Browser — Servers &amp; settings</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="options.css">
+  <script type="module" src="options.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="m7 8.5 9 16 9-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="8.5" r="2.4" fill="currentColor"/></svg>
+      <p>Veyra — Servers &amp; settings</p>
+      <span class="version" id="version"></span>
+    </header>
+
+    <section>
+      <h2>Server mode</h2>
+      <div class="grid">
+        <label>Mode
+          <select id="mode">
+            <option value="auto">Auto rotation</option>
+            <option value="pinned">Pin one server</option>
+            <option value="local">Local server (this computer)</option>
+          </select></label>
+        <label>Rotation
+          <select id="strategy">
+            <option value="priority">Priority order (failover)</option>
+            <option value="round-robin">Spread across healthy servers</option>
+          </select></label>
+        <label>Pinned server <select id="pinned"></select></label>
+        <label>Local server URL <input id="localUrl" type="text" spellcheck="false" placeholder="http://localhost:10000"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="syncBoot"> Also use the servers published by Veyra Browser (config/boot.json)</label>
+    </section>
+
+    <section>
+      <h2>Servers</h2>
+      <p class="hint" id="active-line"></p>
+      <div id="list" class="list"></div>
+      <div class="row">
+        <button class="open-button secondary" id="add" type="button">Add server</button>
+        <button class="open-button secondary" id="check" type="button">Check health</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Veyra Browser address</h2>
+      <label>Web app URL (leave blank for the default) <input id="frontend" type="text" spellcheck="false" placeholder="https://homekidchud.github.io/VeyraBrowser/web/browse/"></label>
+    </section>
+
+    <div class="row">
+      <button class="open-button" id="save" type="button">Save</button>
+      <p class="site-error" id="msg" role="status"></p>
+    </div>
+  </main>
+</body>
+</html>

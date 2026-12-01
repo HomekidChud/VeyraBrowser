@@ -44,14 +44,14 @@
     gateScript.onload = async () => {
       const unlocked = await (window.veyraGateCheck ? window.veyraGateCheck() : Promise.resolve(true));
       if (!unlocked) return;
-      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.44.16-resilience`; document.body.appendChild(app);
+      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.45.0-server-pool`; document.body.appendChild(app);
       if (location.protocol === "https:" && "serviceWorker" in navigator) {
         const privateWindow = new URLSearchParams(location.search).get("incognito") === "1";
         if (!privateWindow) navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {});
       }
     };
     gateScript.onerror = () => {
-      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.44.16-resilience`; document.body.appendChild(app);
+      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.45.0-server-pool`; document.body.appendChild(app);
     };
     document.head.appendChild(gateScript);
   };
@@ -59,7 +59,7 @@
   // The static shell is deliberately hosted independently of the API. Probe
   // the configured primary/backup origins before the gate and app start, so a
   // suspended or crashed primary does not leave every browser pointed at it.
-  const endpointModule = `${base}src/api-endpoints.js?v=8.44.16-resilience`;
+  const endpointModule = `${base}src/api-endpoints.js?v=8.45.0-server-pool`;
   const showApiUnavailable = () => {
     document.title = "Veyra — switching servers";
     document.documentElement.dataset.theme = document.documentElement.dataset.theme || "dark";
@@ -71,11 +71,20 @@
     <span style="display:inline-block;background:rgba(91,140,255,.12);color:#9bb8ff;border:1px solid rgba(91,140,255,.35);font-size:12px;font-weight:600;padding:4px 10px;border-radius:99px;margin-bottom:14px">Maintenance</span>
     <h1 style="font-size:22px;margin:0 0 8px">Veyra is switching servers</h1>
     <p style="color:#9aa3b2;margin:0 0 18px">The primary and every configured backup are temporarily unreachable. Your browser and saved data are safe. Try again in a few seconds.</p>
-    <button type="button" id="veyra-api-retry">Try again</button>
+    <button type="button" id="veyra-api-retry">Try again</button> <button type="button" id="veyra-api-local" title="Run VeyraServer on this computer (npm start) and use it">Use local server</button>
   </div>
 </main>`;
     const retry = document.getElementById("veyra-api-retry");
     if (retry) retry.onclick = () => location.reload();
+    const local = document.getElementById("veyra-api-local");
+    if (local) local.onclick = () => {
+      try {
+        const pool = JSON.parse(localStorage.getItem("veyra-server-pool") || "{}");
+        pool.mode = "local"; pool.localUrl = pool.localUrl || "http://localhost:10000";
+        localStorage.setItem("veyra-server-pool", JSON.stringify(pool));
+      } catch {}
+      location.reload();
+    };
     // A single Render free instance may be cold-starting rather than dead.
     // Reload once more after a pause; the maintenance screen remains visible
     // if it is still unavailable, so this cannot strand the user on a blank tab.

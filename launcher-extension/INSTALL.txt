@@ -1,31 +1,25 @@
-Veyra Browser Launcher
+Veyra Browser extension 2.0 (Manifest V3)
 
-The launcher opens any HTTPS website in a regular browser tab. It does not
-read the current tab, credentials, website data, or cookies.
+Works in Chrome, Edge, Brave, Opera, Vivaldi and Firefox 121+.
 
-To install locally on desktop:
+What it does
+- Open the current page, a link, selected text or anything typed after "veyra"
+  in the address bar (type: veyra example.com, then Enter) in Veyra Browser.
+- Open a site directly in a normal tab to sign in. Nothing is read or copied.
+- Right-click menu, toolbar popup, and shortcuts: Alt+Shift+V (open in Veyra),
+  Alt+Shift+D (open directly). Change them at chrome://extensions/shortcuts.
+- Server rotation: the extension checks every Veyra server once a minute and
+  shows a red "!" badge when none is reachable. Servers & settings lets you add
+  Render / Fly.io / Railway / Koyeb / VPS servers, pin one, or use a local
+  VeyraServer on this computer.
 
+Install (desktop, unpacked)
 1. Extract the ZIP into its own folder.
-2. In Chrome open chrome://extensions, or in Edge open edge://extensions.
-3. Enable Developer mode and choose Load unpacked.
-4. Select the extracted folder that contains manifest.json.
-5. Open Veyra Browser Launcher from your browser's extensions menu.
+2. Open chrome://extensions, edge://extensions or brave://extensions.
+3. Turn on Developer mode, choose Load unpacked, select the folder that
+   contains manifest.json.
+Firefox: about:debugging > This Firefox > Load Temporary Add-on > manifest.json.
 
-To sign in to a website:
-
-1. Copy its usual HTTPS website address. If the site is open in Veyra, click
-   Site information beside Veyra's address bar, then Copy URL.
-2. Paste the address in Website address and choose Open site directly.
-3. Sign in on the site in the new tab. Your sign-in stays in that browser;
-   it does not sign you in inside Veyra's proxy.
-
-You can also click Site information > Site options > Open original site
-inside Veyra without installing the extension. MSN Play, Google and GitHub
-still have one-click shortcuts in the launcher.
-
-Already installed? Extract the new files over the old unpacked folder, then
-select Reload on the extension's card. If you extracted to a new folder, remove
-the old extension and use Load unpacked to select the new folder instead.
-
-This is an unpacked developer build, not a Chrome Web Store or Edge Add-ons
-release. Chrome and Edge may disallow unpacked extensions on managed devices.
+Update: extract over the old folder and press Reload on the extension card.
+The extension asks for access to a custom server domain only when you add it.
+Store submission: run `npm run build:extension`, upload dist/veyra-extension.zip.

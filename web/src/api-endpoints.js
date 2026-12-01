@@ -9,6 +9,8 @@
  * to an origin that was not configured in the deployment.
  */
 
+import { loadPool, loadPublished, composeCandidates, refreshPublishedServers } from "./server-pool.js";
+
 export const DEFAULT_API = "https://veyraserver-xscy.onrender.com";
 export const API_ENDPOINT_STORAGE_KEY = "veyra-api-endpoint";
 export const API_FAILOVER_AT_KEY = "veyra-api-failover-at";
@@ -119,14 +121,19 @@ export async function loadFailoverConfig({
   }
   const hinted = localHint(locationLike);
   const primary = normalizeApiUrl(hinted || boot.apiBase || metaContent(doc, "veyra-api") || DEFAULT_API) || DEFAULT_API;
-  const fallbacks = unique([
+  const bootFallbacks = unique([
     ...parseEndpointList(boot.apiFallbacks),
     ...parseEndpointList(metaContent(doc, "veyra-api-fallbacks"))
   ]).filter(url => url !== primary);
+  // A loopback hint (?veyra_api=) always wins; otherwise apply the device server pool.
+  const composed = hinted
+    ? { primary, fallbacks: bootFallbacks, rotate: false }
+    : composeCandidates({ bootPrimary: primary, bootFallbacks, pool: loadPool(storage), published: loadPublished(storage) });
   const failover = boot.apiFailover && typeof boot.apiFailover === "object" ? boot.apiFailover : {};
   return {
-    primary,
-    fallbacks,
+    primary: composed.primary,
+    fallbacks: composed.fallbacks,
+    rotate: composed.rotate,
     enabled: failover.enabled !== false,
     timeoutMs: positiveNumber(failover.probeTimeoutMs, 2500, 500, 15000),
     cooldownMs: positiveNumber(failover.cooldownMs, 30000, 1000, 300000)
@@ -185,8 +192,17 @@ export async function selectApiEndpoint({
   const probes = await Promise.all(candidates.map(api => probeApiEndpoint(api, {
     fetchImpl, timeoutMs: cfg.timeoutMs
   })));
-  const healthy = candidates.find((_, index) => probes[index]);
+  const healthyList = candidates.filter((_, index) => probes[index]);
+  let healthy = healthyList[0];
+  if (cfg.rotate && healthyList.length > 1) {
+    // Rotation: stay on this tab's previous pick while it is healthy, otherwise pick a random healthy server.
+    let session = null; try { session = typeof sessionStorage !== "undefined" ? sessionStorage : null; } catch {}
+    const prev = storageGet(session, "veyra-api-rotation-pick");
+    healthy = healthyList.includes(prev) ? prev : healthyList[Math.floor(Math.random() * healthyList.length)];
+    storageSet(session, "veyra-api-rotation-pick", healthy);
+  }
   try { globalThis.__VEYRA_API_READY__ = Boolean(healthy); } catch {}
+  if (healthy) void refreshPublishedServers(healthy, { fetchImpl, storage });
   return setActiveApi(healthy || cfg.primary, storage);
 }
 

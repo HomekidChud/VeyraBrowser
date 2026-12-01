@@ -88,7 +88,7 @@ test("selection uses the first healthy configured backend and does not trust arb
     }
   });
   assert.equal(chosen, "https://backup.example");
-  assert.deepEqual(seen.sort(), ["https://backup.example/health", "https://primary.example/health"]);
+  assert.deepEqual(seen.filter(u => u.endsWith("/health")).sort(), ["https://backup.example/health", "https://primary.example/health"]);
   assert.equal(store.getItem(API_ENDPOINT_STORAGE_KEY), "https://backup.example");
   assert.equal(globalThis.__VEYRA_API__, "https://backup.example");
 });
@@ -144,4 +144,40 @@ test("a single suspended primary is reported as not ready for a clean maintenanc
   });
   assert.equal(chosen, "https://primary.example");
   assert.equal(globalThis.__VEYRA_API_READY__, false);
+});
+
+test("device pool: pinned server goes first, local mode uses loopback, rotation spreads over healthy servers", async () => {
+  const { savePool } = await import("../web/src/server-pool.js");
+  const store = storage();
+  savePool({ mode: "pinned", pinned: "b", servers: [
+    { id: "a", name: "A", url: "https://a.example", priority: 10 },
+    { id: "b", name: "B", url: "https://b.example", priority: 20 },
+    { id: "c", name: "C", url: "https://c.example", enabled: false }
+  ] }, store);
+  const boot = { ok: true, json: async () => ({ apiBase: "https://boot.example" }), headers: new Headers({ "content-type": "application/json" }) };
+  const cfg = await loadFailoverConfig({ doc: doc(), locationLike: locationLike(), storage: store, fetchImpl: async () => boot });
+  assert.equal(cfg.primary, "https://b.example");
+  assert.deepEqual(cfg.fallbacks, ["https://boot.example", "https://a.example"], "disabled servers are skipped");
+
+  savePool({ mode: "local", localUrl: "http://localhost:4000", servers: [] }, store);
+  const local = await loadFailoverConfig({ doc: doc(), locationLike: locationLike(), storage: store, fetchImpl: async () => boot });
+  assert.equal(local.primary, "http://localhost:4000");
+  assert.equal(local.fallbacks[0], "https://boot.example");
+
+  savePool({ mode: "local", localUrl: "http://evil.example", servers: [] }, store);
+  assert.equal((await loadFailoverConfig({ doc: doc(), locationLike: locationLike(), storage: store, fetchImpl: async () => boot })).primary, "http://localhost:10000");
+
+  savePool({ mode: "auto", strategy: "round-robin", servers: [{ url: "https://a.example" }, { url: "https://b.example" }] }, store);
+  const rr = await loadFailoverConfig({ doc: doc(), locationLike: locationLike(), storage: store, fetchImpl: async () => boot });
+  assert.equal(rr.rotate, true);
+  const chosen = new Set();
+  for (let i = 0; i < 40; i++) chosen.add(await selectApiEndpoint({ doc: doc(), locationLike: locationLike(), storage: storage(), config: rr, fetchImpl: async () => jsonResponse({ ok: true, api: "veyra", ok2: 1 }) }));
+  assert.ok(chosen.size > 1, "rotation uses more than one healthy server");
+});
+
+test("published server list is cached from a healthy origin and used as extra fallbacks", async () => {
+  const { refreshPublishedServers, loadPublished } = await import("../web/src/server-pool.js");
+  const store = storage();
+  await refreshPublishedServers("https://boot.example", { storage: store, fetchImpl: async () => jsonResponse({ ok: true, strategy: "priority", servers: [{ id: "x", name: "X", url: "https://x.example" }, { url: "javascript:alert(1)" }] }) });
+  assert.deepEqual(loadPublished(store).servers.map(s => s.url), ["https://x.example"]);
 });
