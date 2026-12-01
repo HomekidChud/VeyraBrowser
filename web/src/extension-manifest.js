@@ -58,11 +58,16 @@ export function readExtensionFolder(entries) {
   }
 
   const files = {};
+  const skipped = [];
   let total = 0;
   for (const e of clean) {
     if (root && !e.path.startsWith(root)) continue;
     const rel = root ? e.path.slice(root.length) : e.path;
-    if (e.content.length > FOLDER_LIMITS.maxFileKb * 1024) throw new Error(`File "${e.path}" is larger than ${FOLDER_LIMITS.maxFileKb} KB.`);
+    if (e.content.length > FOLDER_LIMITS.maxFileKb * 1024) {
+      // Oversized images/fonts/media are optional extras: drop them instead of refusing the whole extension.
+      if (e.content.startsWith("data:") && rel !== "manifest.json") { skipped.push(rel); continue; }
+      throw new Error(`File "${e.path}" is larger than ${FOLDER_LIMITS.maxFileKb} KB.`);
+    }
     total += e.content.length;
     files[rel] = e.content;
   }
@@ -71,7 +76,7 @@ export function readExtensionFolder(entries) {
   let manifest = null;
   try { manifest = JSON.parse(files["manifest.json"]); } catch { throw new Error("manifest.json is not valid JSON."); }
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) throw new Error("manifest.json must contain a JSON object.");
-  return { manifest, files, rootPath: root };
+  return { manifest, files, rootPath: root, skipped };
 }
 
 function loadLocaleMessages(files, locale) {
