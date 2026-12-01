@@ -1,0 +1,11 @@
+{
+  "extName": { "message": "Veyra Browser" },
+  "extDescription": { "message": "Open pages in Veyra, sign in directly on sites, and switch between Veyra servers automatically." },
+  "actionTitle": { "message": "Veyra Browser" },
+  "cmdOpenInVeyra": { "message": "Open the current page in Veyra" },
+  "cmdOpenDirect": { "message": "Open the current page directly (sign in)" },
+  "menuPage": { "message": "Open page in Veyra" },
+  "menuLink": { "message": "Open link in Veyra" },
+  "menuSelection": { "message": "Search Veyra for \"%s\"" },
+  "menuDirect": { "message": "Open link directly (sign in)" }
+}

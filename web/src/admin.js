@@ -18,6 +18,8 @@
  * admin-gated on the server, so guests can never read other sessions' data.
  */
 
+import { loadPool, savePool, SERVER_KINDS, DEFAULT_LOCAL_URL } from "./server-pool.js";
+import { probeApiEndpoint, normalizeApiUrl, getActiveApi } from "./api-endpoints.js";
 import { $, esc, api, toast, addLog, fmtBytes, fmtClock, fmtMs, hostOf, hooks, settings, saveSettings, confirmDialog, copyText } from "./core.js?v=8.36.1-resilience";
 
 let refreshTimer = null;
@@ -30,7 +32,7 @@ const LIVE_TABS = new Set(["overview", "sessions", "crawls", "requests", "logs"]
 const TABS = [
   ["access", "Access & rollout"], ["waitlist", "Browser waitlist"],
   ["overview", "System overview"], ["sessions", "Sessions"], ["crawls", "Crawls"], ["requests", "Requests"],
-  ["logs", "Logs"], ["ads", "Ads & renewal"], ["config", "Config"], ["tools", "Tools"]
+  ["logs", "Logs"], ["ads", "Ads & renewal"], ["servers", "Servers"], ["config", "Config"], ["tools", "Tools"]
 ];
 
 const icon = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
@@ -107,6 +109,7 @@ async function refreshAdmin(force = false) {
       case "requests": return await tabRequests(body);
       case "logs": return await tabLogs(body);
       case "ads": return await tabAds(body);
+      case "servers": return await tabServers(body);
       case "config": return await tabConfig(body);
       case "tools": return await tabTools(body);
     }
@@ -479,6 +482,105 @@ async function tabTools(body) {
     <div class="s-section"><h2>Admin token</h2><p class="muted">Set a token here to call admin endpoints directly (Settings → Developer also manages it). Sent as X-Veyra-Admin-Token on every request.</p>
     <div class="head-actions"><input class="input" id="admToken" type="password" placeholder="Admin token" value="${esc(settings.adminToken || "")}" style="max-width:340px"><button class="btn primary" id="admTokenSave">Save token</button></div></div>`;
   $("admTokenSave").onclick = () => { settings.adminToken = $("admToken").value.trim(); saveSettings(); toast("Admin token saved in this browser"); };
+}
+
+async function tabServers(body) {
+  const pool = loadPool();
+  const active = getActiveApi();
+  const health = new Map();
+  const draw = () => {
+    if (!body.isConnected) return;
+    const rows = pool.servers.map((sv, i) => `<tr data-i="${i}">
+      <td><input type="checkbox" class="switch" data-f="enabled" ${sv.enabled ? "checked" : ""} aria-label="Enabled"></td>
+      <td><input class="input" data-f="name" value="${esc(sv.name)}" style="min-width:110px"></td>
+      <td><input class="input" data-f="url" value="${esc(sv.url)}" placeholder="https://my-server.onrender.com" style="min-width:230px"></td>
+      <td><select class="input" data-f="kind">${Object.entries(SERVER_KINDS).map(([k, l]) => `<option value="${k}" ${sv.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select></td>
+      <td><input class="input" data-f="priority" type="number" min="0" max="999" value="${sv.priority}" style="width:72px"></td>
+      <td>${health.has(sv.url) ? health.get(sv.url) : badge("unchecked", "info")}${sv.url === active ? " " + badge("active", "ok") : ""}</td>
+      <td><button class="btn ghost" data-del="${i}" type="button">Remove</button></td></tr>`).join("");
+    body.innerHTML = `
+      <div class="s-section"><h2>Server rotation</h2>
+        <p class="muted">Veyra probes /health on every enabled server and uses the first healthy one, so a crashed Render instance no longer takes the browser down. Add as many servers as you like (Render, Fly.io, Railway, Koyeb, a VPS, a Cloudflare gateway). Active now: <code>${esc(active)}</code></p>
+        <div class="head-actions" style="flex-wrap:wrap;gap:14px">
+          <label>Mode <select class="input" id="srvMode">
+            <option value="auto" ${pool.mode === "auto" ? "selected" : ""}>Auto rotation</option>
+            <option value="pinned" ${pool.mode === "pinned" ? "selected" : ""}>Pin one server</option>
+            <option value="local" ${pool.mode === "local" ? "selected" : ""}>Local server (this machine)</option></select></label>
+          <label>Rotation <select class="input" id="srvStrategy">
+            <option value="priority" ${pool.strategy === "priority" ? "selected" : ""}>Priority order (failover)</option>
+            <option value="round-robin" ${pool.strategy === "round-robin" ? "selected" : ""}>Spread across healthy servers</option></select></label>
+          <label>Pinned server <select class="input" id="srvPinned"><option value="">—</option>${pool.servers.map(sv => `<option value="${esc(sv.id)}" ${pool.pinned === sv.id ? "selected" : ""}>${esc(sv.name)}</option>`).join("")}</select></label>
+          <label>Local URL <input class="input" id="srvLocal" value="${esc(pool.localUrl)}" placeholder="${DEFAULT_LOCAL_URL}" style="width:200px"></label>
+        </div>
+        <p class="muted">Local mode runs <code>npm start</code> in VeyraServer on this computer and points this browser at it. Only localhost addresses are accepted.</p>
+      </div>
+      <div class="s-section"><h2>Servers</h2>
+        <div class="table-wrap"><table class="table"><thead><tr><th>On</th><th>Name</th><th>URL</th><th>Service</th><th>Priority</th><th>Health</th><th></th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="7" class="muted">No extra servers yet. The primary from boot.json is always used.</td></tr>`}</tbody></table></div>
+        <div class="head-actions" style="flex-wrap:wrap;gap:8px;margin-top:12px">
+          <button class="btn" id="srvAdd" type="button">Add server</button>
+          <button class="btn ghost" id="srvCheck" type="button">Check health</button>
+          <button class="btn primary" id="srvSave" type="button">Save and apply on this device</button>
+          <button class="btn" id="srvPublish" type="button">Publish to all users</button>
+          <button class="btn ghost" id="srvPull" type="button">Load published list</button>
+          <button class="btn ghost" id="srvExport" type="button">Copy boot.json</button>
+        </div>
+        <p class="muted">Save applies to this browser only. Publish stores the list on the server so every browser picks it up from any healthy server. To make a server permanent even when every server is down, add it to config/boot.json (Copy boot.json). Custom domains also need to be allowed in the site's connect-src policy.</p>
+      </div>`;
+    wire();
+  };
+  const collect = () => {
+    pool.mode = $("srvMode").value; pool.strategy = $("srvStrategy").value; pool.pinned = $("srvPinned").value;
+    pool.localUrl = $("srvLocal").value.trim() || DEFAULT_LOCAL_URL;
+    body.querySelectorAll("tbody tr[data-i]").forEach(tr => {
+      const sv = pool.servers[Number(tr.dataset.i)]; if (!sv) return;
+      tr.querySelectorAll("[data-f]").forEach(el => {
+        const f = el.dataset.f;
+        sv[f] = f === "enabled" ? el.checked : f === "priority" ? Number(el.value) : el.value.trim();
+      });
+    });
+  };
+  const wire = () => {
+    $("srvAdd").onclick = () => { collect(); pool.servers.push({ id: `srv-${Date.now().toString(36)}`, name: "New server", url: "", kind: "render", enabled: true, priority: (pool.servers.length + 1) * 10 }); draw(); };
+    body.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { collect(); pool.servers.splice(Number(b.dataset.del), 1); draw(); });
+    $("srvCheck").onclick = async () => {
+      collect();
+      const targets = [...pool.servers.map(s => s.url), pool.localUrl].map(normalizeApiUrl).filter(Boolean);
+      await Promise.all(targets.map(async url => {
+        const t0 = performance.now();
+        const ok = await probeApiEndpoint(url, { timeoutMs: 6000 });
+        health.set(url, ok ? badge(`up ${Math.round(performance.now() - t0)} ms`, "ok") : badge("down", "warn"));
+      }));
+      draw();
+    };
+    $("srvSave").onclick = () => {
+      collect();
+      const bad = pool.servers.find(s => !normalizeApiUrl(s.url));
+      if (bad) { toast(`"${bad.name}" needs a valid https:// URL`); return; }
+      savePool(pool); toast("Saved. Reloading with the new server list…"); setTimeout(() => location.reload(), 600);
+    };
+    $("srvPublish").onclick = async () => {
+      collect();
+      const bad = pool.servers.find(s => !normalizeApiUrl(s.url));
+      if (bad) { toast(`"${bad.name}" needs a valid https:// URL`); return; }
+      try {
+        await api("/api/admin/servers", { method: "PUT", json: { strategy: pool.strategy, servers: pool.servers } });
+        toast("Published. Every browser will pick up this list.");
+      } catch (e) { toast(e.message || "Could not publish"); }
+    };
+    $("srvPull").onclick = async () => {
+      try {
+        const r = await api("/api/admin/servers");
+        pool.servers = r.servers || []; pool.strategy = r.strategy || pool.strategy; draw(); toast("Loaded the published list. Save to keep it.");
+      } catch (e) { toast(e.message || "Could not load"); }
+    };
+    $("srvExport").onclick = () => {
+      collect();
+      const urls = pool.servers.filter(s => s.enabled).sort((a, b) => a.priority - b.priority).map(s => s.url);
+      copyText(JSON.stringify({ apiFallbacks: urls }, null, 2)).then(() => toast("Copied. Paste into config/boot.json"));
+    };
+  };
+  draw();
 }
 
 hooks.renderAdmin = renderAdmin;
