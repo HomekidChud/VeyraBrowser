@@ -25,7 +25,7 @@ export function classifyPermissions(list) {
   return { granted, denied, unsupported };
 }
 
-export const FOLDER_LIMITS = { maxFiles: 300, maxFileKb: 150, maxTotalKb: 900 };
+export const FOLDER_LIMITS = { maxFiles: 3000, maxFileKb: 8192, maxBinaryKb: 1536, maxTotalKb: 49152 };
 
 const JUNK_FOLDER = /(^|\/)(\.git|__MACOSX|node_modules|\.DS_Store|\.idea|\.vscode)(\/|$)/i;
 
@@ -63,9 +63,11 @@ export function readExtensionFolder(entries) {
   for (const e of clean) {
     if (root && !e.path.startsWith(root)) continue;
     const rel = root ? e.path.slice(root.length) : e.path;
+    const binary = e.content.startsWith("data:");
+    if (binary && e.content.length > FOLDER_LIMITS.maxBinaryKb * 1024 && rel !== "manifest.json") { skipped.push(rel); continue; }
     if (e.content.length > FOLDER_LIMITS.maxFileKb * 1024) {
       // Oversized images/fonts/media are optional extras: drop them instead of refusing the whole extension.
-      if (e.content.startsWith("data:") && rel !== "manifest.json") { skipped.push(rel); continue; }
+      if (binary && rel !== "manifest.json") { skipped.push(rel); continue; }
       throw new Error(`File "${e.path}" is larger than ${FOLDER_LIMITS.maxFileKb} KB.`);
     }
     total += e.content.length;
@@ -79,6 +81,13 @@ export function readExtensionFolder(entries) {
   return { manifest, files, rootPath: root, skipped };
 }
 
+function expandPlaceholders(message, placeholders) {
+  if (!placeholders || typeof placeholders !== "object") return message;
+  const table = {};
+  for (const [name, def] of Object.entries(placeholders)) if (def && typeof def.content === "string") table[name.toLowerCase()] = def.content;
+  return message.replace(/\$([A-Za-z0-9_@]+)\$/g, (whole, name) => Object.prototype.hasOwnProperty.call(table, name.toLowerCase()) ? table[name.toLowerCase()] : whole);
+}
+
 function loadLocaleMessages(files, locale) {
   const raw = files[`_locales/${locale}/messages.json`];
   if (typeof raw !== "string") return null;
@@ -86,7 +95,7 @@ function loadLocaleMessages(files, locale) {
     const m = JSON.parse(raw);
     if (!m || typeof m !== "object" || Array.isArray(m)) return null;
     const out = {};
-    for (const [k, v] of Object.entries(m)) if (v && typeof v === "object" && typeof v.message === "string") out[k] = v.message;
+    for (const [k, v] of Object.entries(m)) if (v && typeof v === "object" && typeof v.message === "string") out[k] = expandPlaceholders(v.message, v.placeholders);
     return out;
   } catch { return null; }
 }
@@ -252,8 +261,6 @@ export function parseChromeManifest(manifest, files = {}) {
   const servers = serverFile ? parseServerList(files[serverFile]) : [];
   if (!contentScripts.length && !background && !Object.keys(pages).length && !manifest.action && !manifest.browser_action) throw new Error("This manifest has no supported content scripts, styles, or background code.");
 
-  const allCode = [...jsParts, ...(background ? background.scripts : [])].join("\n");
-  if (allCode && /@(?:require|resource|connect)\b/i.test(allCode)) throw new Error("Remote userscript dependencies and network grants are blocked.");
 
   const permList = arr(manifest.permissions).map(String);
   const optionalList = arr(manifest.optional_permissions).map(String);
@@ -388,8 +395,8 @@ export function buildContentScriptShim(ext) {
       get: function (keys, cb) {
         var store = readStore(area), out = {};
         if (keys == null) { out = {}; for (var k in store) out[k] = store[k]; }
-        else if (typeof keys === "string") out[keys] = store[keys];
-        else if (Array.isArray(keys)) { for (var i = 0; i < keys.length; i++) out[keys[i]] = store[keys[i]]; }
+        else if (typeof keys === "string") { if (Object.prototype.hasOwnProperty.call(store, keys)) out[keys] = store[keys]; }
+        else if (Array.isArray(keys)) { for (var i = 0; i < keys.length; i++) if (Object.prototype.hasOwnProperty.call(store, keys[i])) out[keys[i]] = store[keys[i]]; }
         else if (typeof keys === "object") { out = {}; for (var k2 in keys) out[k2] = keys[k2]; for (var k3 in store) if (k3 in out) out[k3] = store[k3]; }
         if (typeof cb === "function") { cb(out); return undefined; }
         return Promise.resolve(out);
@@ -644,8 +651,8 @@ export function buildExtensionShim(ext) {
         return rpc("storage." + area + ".get").then(function (store) {
           var out = {};
           if (keys == null) { out = {}; for (var k in store) out[k] = store[k]; }
-          else if (typeof keys === "string") out[keys] = store[keys];
-          else if (Array.isArray(keys)) { for (var i = 0; i < keys.length; i++) out[keys[i]] = store[keys[i]]; }
+          else if (typeof keys === "string") { if (Object.prototype.hasOwnProperty.call(store, keys)) out[keys] = store[keys]; }
+          else if (Array.isArray(keys)) { for (var i = 0; i < keys.length; i++) if (Object.prototype.hasOwnProperty.call(store, keys[i])) out[keys[i]] = store[keys[i]]; }
           else if (typeof keys === "object") { out = {}; for (var k2 in keys) out[k2] = keys[k2]; for (var k3 in store) if (k3 in out) out[k3] = store[k3]; }
           if (typeof cb === "function") { cb(out); return undefined; }
           return out;
@@ -656,7 +663,32 @@ export function buildExtensionShim(ext) {
       clear: function (cb) { return rpc("storage." + area + ".clear").then(function () { if (typeof cb === "function") cb(); }); }
     };
   }
+  // Namespaces that big extensions probe at startup. They accept every call and never fire, so the
+  // extension boots instead of crashing; features that need real browser internals stay inactive.
+  var LENIENT = { webRequest: 1, webNavigation: 1, idle: 1, notifications: 1, declarativeNetRequest: 1, offscreen: 1, cookies: 1, windows: 1, downloads: 1, management: 1, sidePanel: 1, browsingData: 1, history: 1, bookmarks: 1, topSites: 1, tts: 1, power: 1, system: 1, runtimeExtra: 1, extension: 1, declarativeContent: 1, proxy: 1, privacy: 1, search: 1, sessions: 1, fontSettings: 1, identity: 1, gcm: 1, instanceID: 1 };
+  function lenientEvent() {
+    var set = new Set();
+    return { addListener: function (fn) { if (typeof fn === "function") set.add(fn); }, removeListener: function (fn) { set.delete(fn); }, hasListener: function (fn) { return set.has(fn); }, hasListeners: function () { return set.size > 0; }, addRules: function () {}, removeRules: function () {}, getRules: function (a, cb) { var f = typeof a === "function" ? a : cb; if (f) f([]); } };
+  }
+  function lenient(path) {
+    var fn = function () {
+      var a = Array.prototype.slice.call(arguments), cb = a.length && typeof a[a.length - 1] === "function" ? a[a.length - 1] : null;
+      if (cb) { try { cb(); } catch (e) { console.error(e); } return undefined; }
+      return Promise.resolve(undefined);
+    };
+    return new Proxy(fn, {
+      get: function (t, k) {
+        if (typeof k !== "string") return undefined;
+        if (k === "then" || k === "toJSON") return undefined;
+        if (k in Function.prototype || k in Object.prototype) return Reflect.get(t, k);
+        if (/^on[A-Z]/.test(k)) return lenientEvent();
+        return lenient(path + "." + k);
+      },
+      has: function () { return true; }
+    });
+  }
   function unsupported(path) {
+    if (LENIENT[String(path).split(".")[0]]) return lenient(path);
     var fn = function () { throw new Error("chrome." + path + " is not available in Veyra Browser extensions."); };
     try { fn.toString = function () { return "function () { [chrome shim: " + path + " unsupported] }"; } } catch (e) {}
     return new Proxy(fn, {
@@ -850,10 +882,83 @@ export function buildExtensionShim(ext) {
   action.openPopup = function (d, cb) { return actionRpc("action.openPopup", d, cb); };
   action.enable = function (t, cb) { return settle(Promise.resolve(), typeof t === "function" ? t : cb); };
   action.disable = action.enable;
+  // ---- user-script world, windows, network rules and friends (used by userscript managers) ----
+  ["onConnect", "onConnectExternal", "onMessageExternal", "onSuspend", "onSuspendCanceled", "onUpdateAvailable", "onRestartRequired", "onUserScriptMessage", "onUserScriptConnect"].forEach(function (n) { if (!runtime[n]) runtime[n] = evt("runtime." + n); });
+  runtime.connect = function () {
+    var noop = { addListener: function () {}, removeListener: function () {}, hasListener: function () { return false; } };
+    return { name: "", postMessage: function () {}, disconnect: function () {}, onMessage: noop, onDisconnect: noop };
+  };
+  runtime.getContexts = function (f, cb) { return settle(Promise.resolve([]), typeof f === "function" ? f : cb); };
+  runtime.setUninstallURL = function (u, cb) { return settle(Promise.resolve(), cb); };
+  runtime.requestUpdateCheck = function (cb) { return settle(Promise.resolve(["no_update", {}]), cb); };
+  base.userScripts = {
+    register: function (list, cb) { return settle(rpc("userScripts.register", list), cb); },
+    update: function (list, cb) { return settle(rpc("userScripts.update", list), cb); },
+    unregister: function (filter, cb) { if (typeof filter === "function") { cb = filter; filter = undefined; } return settle(rpc("userScripts.unregister", filter || {}), cb); },
+    getScripts: function (filter, cb) { if (typeof filter === "function") { cb = filter; filter = undefined; } return settle(rpc("userScripts.getScripts", filter || {}), cb); },
+    configureWorld: function (props, cb) { return settle(rpc("userScripts.configureWorld", props || {}), cb); },
+    resetWorldConfiguration: function (cb) { return settle(Promise.resolve(), cb); },
+    getWorldConfigurations: function (cb) { return settle(rpc("userScripts.getWorldConfigurations", {}), cb); }
+  };
+  scripting.registerContentScripts = function (list, cb) { return settle(rpc("scripting.registerContentScripts", list), cb); };
+  scripting.updateContentScripts = scripting.registerContentScripts;
+  scripting.unregisterContentScripts = function (filter, cb) { if (typeof filter === "function") { cb = filter; filter = undefined; } return settle(rpc("scripting.unregisterContentScripts", filter || {}), cb); };
+  scripting.getRegisteredContentScripts = function (filter, cb) { if (typeof filter === "function") { cb = filter; filter = undefined; } return settle(rpc("scripting.getRegisteredContentScripts", filter || {}), cb); };
+  scripting.insertCSS = function (d, cb) { return settle(Promise.resolve(), cb); };
+  scripting.removeCSS = scripting.insertCSS;
+  tabs.TAB_ID_NONE = -1;
+  tabs.remove = function (ids, cb) { return settle(rpc("tabs.remove", ids), cb); };
+  tabs.highlight = function (info, cb) { return settle(rpc("tabs.highlight", info || {}), cb); };
+  tabs.executeScript = function (id, details, cb) { if (typeof id === "object") { cb = details; details = id; } return settle(Promise.resolve([]), cb); };
+  tabs.getCurrent = function (cb) { return settle(Promise.resolve(undefined), cb); };
+  tabs.onReplaced = evt("tabs.onReplaced");
+  tabs.onMoved = evt("tabs.onMoved");
+  tabs.onAttached = evt("tabs.onAttached");
+  tabs.onDetached = evt("tabs.onDetached");
+  tabs.onHighlighted = evt("tabs.onHighlighted");
+  base.windows = {
+    WINDOW_ID_NONE: -1, WINDOW_ID_CURRENT: -2,
+    getAll: function (info, cb) { if (typeof info === "function") cb = info; return settle(Promise.resolve([{ id: 1, focused: true, state: "normal", type: "normal", incognito: false, tabs: [] }]), cb); },
+    getCurrent: function (info, cb) { if (typeof info === "function") cb = info; return settle(Promise.resolve({ id: 1, focused: true, state: "normal", type: "normal", incognito: false }), cb); },
+    getLastFocused: function (info, cb) { if (typeof info === "function") cb = info; return settle(Promise.resolve({ id: 1, focused: true, state: "normal", type: "normal", incognito: false }), cb); },
+    get: function (id, info, cb) { if (typeof info === "function") cb = info; return settle(Promise.resolve({ id: 1, focused: true, state: "normal", type: "normal", incognito: false }), cb); },
+    update: function (id, info, cb) { return settle(Promise.resolve({ id: 1, focused: true }), cb); },
+    create: function (info, cb) { var u = info && (Array.isArray(info.url) ? info.url[0] : info.url); return settle((u ? rpc("tabs.create", { url: u }) : Promise.resolve({})).then(function () { return { id: 1, focused: true, tabs: [] }; }), cb); },
+    onCreated: evt("windows.onCreated"), onRemoved: evt("windows.onRemoved"), onFocusChanged: evt("windows.onFocusChanged")
+  };
+  base.declarativeNetRequest = {
+    MAX_NUMBER_OF_DYNAMIC_RULES: 5000, MAX_NUMBER_OF_SESSION_RULES: 5000,
+    getSessionRules: function (cb) { return settle(Promise.resolve([]), cb); },
+    getDynamicRules: function (cb) { return settle(Promise.resolve([]), cb); },
+    updateSessionRules: function (o, cb) { return settle(Promise.resolve(), cb); },
+    updateDynamicRules: function (o, cb) { return settle(Promise.resolve(), cb); },
+    getEnabledRulesets: function (cb) { return settle(Promise.resolve([]), cb); },
+    updateEnabledRulesets: function (o, cb) { return settle(Promise.resolve(), cb); }
+  };
+  base.cookies = {
+    getAll: function (d, cb) { return settle(Promise.resolve([]), cb); },
+    get: function (d, cb) { return settle(Promise.resolve(null), cb); },
+    set: function (d, cb) { return settle(Promise.resolve(null), cb); },
+    remove: function (d, cb) { return settle(Promise.resolve(null), cb); },
+    getAllCookieStores: function (cb) { return settle(Promise.resolve([{ id: "0", tabIds: [] }]), cb); },
+    onChanged: evt("cookies.onChanged")
+  };
+  base.offscreen = {
+    createDocument: function (o, cb) { return settle(Promise.resolve(), cb); },
+    closeDocument: function (cb) { return settle(Promise.resolve(), cb); },
+    hasDocument: function (cb) { return settle(Promise.resolve(false), cb); }
+  };
+  base.storage.managed = { get: function (k, cb) { if (typeof k === "function") cb = k; return settle(Promise.resolve({}), cb); }, getBytesInUse: function (k, cb) { return settle(Promise.resolve(0), typeof k === "function" ? k : cb); } };
+  ["local", "sync"].forEach(function (a) {
+    var area = base.storage[a];
+    if (area) { area.getBytesInUse = function (k, cb) { return settle(Promise.resolve(0), typeof k === "function" ? k : cb); }; area.setAccessLevel = function (o, cb) { return settle(Promise.resolve(), cb); }; }
+  });
   base.alarms = base_alarms; base.contextMenus = base_contextMenus; base.omnibox = base_omnibox;
   base.commands = base_commands; base.permissions = base_permissions;
   base.storage.onChanged = evt("storage.onChanged");
   base.storage.session = deliver("session");
+  base.storage.session.setAccessLevel = function (o, cb) { return settle(Promise.resolve(), cb); };
+  base.storage.session.getBytesInUse = function (k, cb) { return settle(Promise.resolve(0), typeof k === "function" ? k : cb); };
   base.extension = { getURL: runtime.getURL, getBackgroundPage: runtime.getBackgroundPage, inIncognitoContext: false };
   self.onmessage = function (ev) {
     var m = ev.data;
@@ -884,6 +989,20 @@ export function buildExtensionShim(ext) {
       });
       if (!answered && !waiting) { answered = true; self.postMessage({ __veyraSendResponse: m.__veyraMessage, response: undefined, noReceiver: listeners.size === 0 }); }
     }
+    if (m.__veyraUSMessage) {
+      var usAnswered = false, usWaiting = false;
+      var usRespond = function (response) { if (usAnswered) return; usAnswered = true; self.postMessage({ __veyraSendResponse: m.__veyraUSMessage, response: response }); };
+      var usSet = events["runtime.onUserScriptMessage"];
+      if (usSet) usSet.forEach(function (fn) {
+        try {
+          var ret = fn(m.message, m.sender || { id: EXT_ID }, usRespond);
+          if (ret === true) usWaiting = true;
+          else if (ret && typeof ret.then === "function") { usWaiting = true; ret.then(usRespond, function () { usRespond(undefined); }); }
+        } catch (e) { try { console.error(e); } catch (e2) {} }
+      });
+      if (!usAnswered && !usWaiting) usRespond(undefined);
+      return;
+    }
     if (m.__veyraActionClick) {
       actionListeners.forEach(function (fn) {
         try { fn(m.tab || {}); } catch (e) {}
@@ -911,4 +1030,42 @@ export function buildExtensionShim(ext) {
 export function buildBackgroundWorkerSource(ext) {
   const code = arr(ext.background?.scripts).join("\n;\n");
   return `${buildExtensionShim(ext)}\n\n${code}`;
+}
+
+/**
+ * Source for one registered chrome.userScripts script. It runs in the browsed page with a small
+ * `chrome.runtime` whose sendMessage() travels page -> Veyra host -> extension background worker
+ * (runtime.onUserScriptMessage) and back, which is how userscript managers talk to their runtime.
+ */
+export function buildUserScriptSource(extId, scriptId, code, world = {}) {
+  return `(function () {
+  var EXT = ${JSON.stringify(String(extId))}, SID = ${JSON.stringify(String(scriptId))};
+  var US = window.__veyraUS || (window.__veyraUS = { seq: 0, pending: {} });
+  if (!US.reply) US.reply = function (seq, response) { var p = US.pending[seq]; if (!p) return; delete US.pending[seq]; p(response); };
+  var BUS = window.__veyraChromeExtBus || (window.__veyraChromeExtBus = new Map());
+  var set = BUS.get(EXT); if (!set) { set = new Set(); BUS.set(EXT, set); }
+  function post(data) { try { window.parent.postMessage({ type: "veyra:dt-event", event: "ext.userscript", data: data }, "*"); } catch (e) {} }
+  var runtime = {
+    id: EXT, lastError: null,
+    getURL: function (p) { return "chrome-extension://" + EXT + "/" + String(p || "").replace(/^\\/+/, ""); },
+    getManifest: function () { return {}; },
+    sendMessage: function () {
+      var a = Array.prototype.slice.call(arguments);
+      if (a.length > 1 && typeof a[0] === "string" && typeof a[1] === "object") a.shift();
+      var msg = a[0], cb = typeof a[a.length - 1] === "function" ? a[a.length - 1] : null;
+      var n = ++US.seq;
+      var pr = new Promise(function (resolve) { US.pending[n] = resolve; });
+      post({ ext: EXT, seq: n, message: msg, script: SID, url: location.href });
+      if (cb) { pr.then(function (r) { try { cb(r); } catch (e) { console.error(e); } }); return undefined; }
+      return pr;
+    },
+    onMessage: { addListener: function (fn) { if (typeof fn === "function") set.add(fn); }, removeListener: function (fn) { set.delete(fn); }, hasListener: function (fn) { return set.has(fn); } },
+    connect: function () { var n = { addListener: function () {}, removeListener: function () {} }; return { name: "", postMessage: function () {}, disconnect: function () {}, onMessage: n, onDisconnect: n }; }
+  };
+  var chromeObj = { runtime: runtime, i18n: { getMessage: function () { return ""; }, getUILanguage: function () { return "en"; } }, extension: { getURL: runtime.getURL } };
+  try {
+    var run = new Function("chrome", "browser", ${JSON.stringify(String(code))} + "\n//# sourceURL=veyra-userscript-" + SID.replace(/[^\\w-]/g, "") + ".js");
+    run.call(window, chromeObj, chromeObj);
+  } catch (e) { try { console.error("[veyra userscript " + SID + "]", e); } catch (e2) {} }
+})();`;
 }

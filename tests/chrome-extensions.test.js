@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import {
   parseChromeManifest, classifyPermissions,
-  buildContentScriptShim, buildContentScriptSource, buildBackgroundWorkerSource,
+  buildContentScriptShim, buildContentScriptSource, buildExtensionShim, buildUserScriptSource, buildBackgroundWorkerSource,
   patternMatchesUrl, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS
 } from "../web/src/extension-manifest.js";
 import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "../web/src/extension-actions.js";
@@ -408,3 +408,14 @@ const mv3Files = {
 }
 
 console.log("Chrome extension tests passed: MV3 + MV2 parsing, permission allow/deny with warnings, missing-file errors, chrome.* shims, run_at gating, match patterns, unpacked folders, _locales i18n, web-accessible resources, tabs/scripting/action RPC.");
+
+// Large-extension support: raised limits and i18n placeholders (Tampermonkey-class packages).
+assert.ok(FOLDER_LIMITS.maxFiles >= 3000 && FOLDER_LIMITS.maxTotalKb >= 49152, "folder limits fit large extensions");
+{
+  const files = { "_locales/en/messages.json": JSON.stringify({ by_name: { message: "by $name$ v$VERSION$", placeholders: { name: { content: "$1" }, version: { content: "$2" } } } }) };
+  const ext = parseChromeManifest({ manifest_version: 3, name: "P", version: "1", default_locale: "en", action: {} }, files);
+  const shim = buildExtensionShim({ ...ext, id: "x" });
+  assert.ok(shim.includes("by $1 v$2"), "placeholders expand to positional substitutions");
+  const us = buildUserScriptSource("x", "s", "1+1");
+  assert.ok(typeof us === "string" && us.includes("veyra:dt-event"), "userscript runtime posts bridge events");
+}

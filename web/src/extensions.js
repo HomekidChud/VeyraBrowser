@@ -1,6 +1,7 @@
 import { $, esc, hostOf, uid, load, save, settings, saveSettings, hooks, toast, openFloating, closeFloating, api, addLog, copyText, INCOGNITO } from "./core.js?v=8.36.1-resilience";
-import { dtCall, isRemote } from "./bridge.js?v=8.36.0-workbench";
-import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS } from "./extension-manifest.js?v=8.47.0-ext-ui";
+import { dtCall, isRemote, onBridgeEvent } from "./bridge.js?v=8.36.0-workbench";
+import { hydrateRecords, toStorable, pruneFiles, loadAllFiles } from "./extension-store.js";
+import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, buildUserScriptSource, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS } from "./extension-manifest.js?v=8.47.0-ext-ui";
 import { loadPool, savePool } from "./server-pool.js?v=8.47.0-ext-ui";
 import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "./extension-actions.js?v=8.47.0-ext-ui";
 
@@ -9,7 +10,8 @@ const BUILTIN = [];
 const state = () => load("veyra-extensions", {});
 const setState = s => { save("veyra-extensions", s); hooks.scheduleSync?.(); };
 const isOn = id => !!state()[id];
-const devExts = () => load("veyra-dev-extensions", []);
+const devExts = () => hydrateRecords(load("veyra-dev-extensions", []));
+const saveDev = list => { const { out, keep } = toStorable(list); save("veyra-dev-extensions", out); pruneFiles(keep); };
 const PINS_KEY = "veyra-extension-pins";
 let privatePins = [];
 const pins = () => extensionPins(INCOGNITO ? privatePins : load(PINS_KEY, []));
@@ -80,7 +82,7 @@ function normalizeBrowserManifest(manifest, files = {}, source = "browser-manife
   const filesMap = files && typeof files === "object" && !Array.isArray(files) ? files : {};
   const rec = parseChromeManifest(manifest, filesMap);
   const total = Object.values(filesMap).reduce((n, v) => n + (typeof v === "string" ? v.length : 0), 0);
-  if (total > FOLDER_LIMITS.maxTotalKb * 1000) throw new Error(`The Chrome extension bundle is too large (${FOLDER_LIMITS.maxTotalKb} KB max).`);
+  if (total > FOLDER_LIMITS.maxTotalKb * 1024) throw new Error(`The Chrome extension bundle is too large (${FOLDER_LIMITS.maxTotalKb} KB max).`);
   return {
     id: rec.id, kind: "chrome", manifestVersion: rec.manifestVersion,
     name: rec.name, version: rec.version, description: rec.description,
@@ -134,12 +136,12 @@ function postAll(id, name, args) {
   try { e?.worker?.postMessage({ __veyraEvent: name, args }); } catch {}
   pageHosts.get(id)?.forEach(h => { try { h.post({ __veyraEvent: name, args }); } catch {} });
 }
-function askContext(post, message, timeoutMs = 30000) {
+function askContext(post, message, timeoutMs = 30000, extra = null) {
   return new Promise(resolve => {
     const n = ++replySeq;
     const timer = setTimeout(() => { pendingReplies.delete(n); resolve(null); }, timeoutMs);
     pendingReplies.set(n, r => { clearTimeout(timer); pendingReplies.delete(n); resolve(r); });
-    try { post({ __veyraMessage: n, message }); } catch { clearTimeout(timer); pendingReplies.delete(n); resolve(null); }
+    try { post(extra ? { [extra.key]: n, message, sender: extra.sender } : { __veyraMessage: n, message }); } catch { clearTimeout(timer); pendingReplies.delete(n); resolve(null); }
   });
 }
 async function routeMessage(d, ctx, message) {
@@ -219,6 +221,73 @@ async function permissionsRpc(d, rec, kind, q) {
 }
 const DENIED_PERMS = new Set(["cookies", "webRequest", "webRequestBlocking", "debugger", "nativeMessaging", "proxy", "management", "history", "downloads", "privacy", "browsingData", "declarativeNetRequest", "declarativeNetRequestWithHostAccess", "desktopCapture", "tabCapture", "pageCapture", "clipboardRead", "clipboardWrite", "geolocation", "identity", "system.storage", "topSites", "bookmarks"]);
 
+// ---- chrome.userScripts / scripting.registerContentScripts registry ----
+const userScriptRegs = new Map();   // extId -> Map(scriptId -> script)
+const contentScriptRegs = new Map();
+const worldConfigs = new Map();
+const regOf = (map, id) => { if (!map.has(id)) map.set(id, new Map()); return map.get(id); };
+const normalizeReg = (d, raw) => {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const id = String(r.id || "").slice(0, 200); if (!id) throw new Error("Script ID is required.");
+  const js = (Array.isArray(r.js) ? r.js : []).map(x => typeof x === "string" ? { file: x } : x).map(x => x && typeof x.code === "string" ? x.code : typeof x?.file === "string" && typeof d.files?.[x.file] === "string" ? d.files[x.file] : "").filter(Boolean);
+  return { id, matches: (Array.isArray(r.matches) ? r.matches : []).map(String).slice(0, 200), excludeMatches: (Array.isArray(r.excludeMatches) ? r.excludeMatches : []).map(String).slice(0, 200), js, runAt: r.runAt || "document_idle", world: r.world || "USER_SCRIPT", allFrames: !!r.allFrames };
+};
+function regRpc(d, kind, p) {
+  const isUser = kind.startsWith("userScripts.");
+  const store = regOf(isUser ? userScriptRegs : contentScriptRegs, d.id);
+  const op = kind.split(".")[1];
+  if (op === "register" || op === "registerContentScripts" || op === "updateContentScripts" || op === "update") {
+    const list = (Array.isArray(p) ? p : []).map(r => normalizeReg(d, r));
+    if (op === "register" || op === "registerContentScripts") for (const r of list) if (store.has(r.id)) throw new Error(`Duplicate script ID '${r.id}'`);
+    for (const r of list) { const prev = store.get(r.id); store.set(r.id, op === "update" || op === "updateContentScripts" ? { ...(prev || {}), ...r, js: r.js.length ? r.js : prev?.js || [] } : r); }
+    scheduleUserScriptApply();
+    return null;
+  }
+  if (op === "unregister" || op === "unregisterContentScripts") {
+    const ids = Array.isArray(p?.ids) ? p.ids.map(String) : null;
+    for (const id of [...store.keys()]) if (!ids || ids.includes(id)) store.delete(id);
+    scheduleUserScriptApply();
+    return null;
+  }
+  if (op === "getScripts" || op === "getRegisteredContentScripts") {
+    const ids = Array.isArray(p?.ids) ? p.ids.map(String) : null;
+    return [...store.values()].filter(r => !ids || ids.includes(r.id)).map(r => ({ id: r.id, matches: r.matches, excludeMatches: r.excludeMatches, js: r.js.map(code => ({ code })), runAt: r.runAt, world: r.world, allFrames: r.allFrames }));
+  }
+  if (op === "configureWorld") { worldConfigs.set(d.id, p || {}); return null; }
+  if (op === "getWorldConfigurations") return worldConfigs.has(d.id) ? [worldConfigs.get(d.id)] : [];
+  return null;
+}
+let usApplyTimer = 0;
+function scheduleUserScriptApply() { clearTimeout(usApplyTimer); usApplyTimer = setTimeout(() => B?.state?.tabs?.forEach(t => applyToTab(t)), 150); }
+const hashKey = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+const registeredCalls = (d, rec, t) => {
+  const calls = [];
+  const live = new Set();
+  if (d.enabled) for (const map of [userScriptRegs.get(d.id), contentScriptRegs.get(d.id)]) for (const r of map?.values?.() || []) {
+    if (!r.js.length || !r.matches.length || !matchesUrl(r.matches, t.url, r.excludeMatches)) continue;
+    const key = `${d.id}-reg-${hashKey(r.id)}`;
+    live.add(key);
+    calls.push(["ext.script", { key, script: buildUserScriptSource(d.id, r.id, r.js.join("\n;\n")) }]);
+  }
+  return { calls, live };
+};
+
+async function userScriptMessage(tab, data) {
+  const d = devExts().find(x => x.id === data?.ext && x.kind === "chrome");
+  if (!d || !d.enabled) return;
+  const entry = bgWorkers.get(d.id);
+  const reply = async response => {
+    let body; try { body = JSON.stringify(response === undefined ? null : response); } catch { body = "null"; }
+    if (body.length > 190000) body = "null";
+    const key = `usr${d.id.replace(/[^\w]/g, "").slice(-12)}r${data.seq}`;
+    try { await dtCall(tab, "ext.script", { key, script: `window.__veyraUS&&window.__veyraUS.reply(${Number(data.seq)},${body});` }, 4000); await dtCall(tab, "ext.script", { key, script: "" }, 4000); } catch {}
+  };
+  if (!entry || entry.status !== "running") return reply(undefined);
+  const sender = { id: d.id, url: String(data.url || tab.url || ""), frameId: 0, tab: tabInfo(tab, B.state.tabs.indexOf(tab)), origin: (() => { try { return new URL(tab.url).origin; } catch { return ""; } })() };
+  const r = await askContext(m => entry.worker.postMessage(m), data.message, 60000, { key: "__veyraUSMessage", sender });
+  reply(r?.response);
+}
+
 async function hostRpc(d, ctx, m) {
   const rec = chromeRecord(d);
   const kind = String(m.kind || ""), p = m.payload;
@@ -232,6 +301,11 @@ async function hostRpc(d, ctx, m) {
     case "tabs.update": return veyraTabUpdate(p);
     case "tabs.sendMessage": return veyraTabSendMessage(d, p);
     case "scripting.executeScript": return veyraExecuteScript(d, p);
+    case "userScripts.register": case "userScripts.update": case "userScripts.unregister": case "userScripts.getScripts": case "userScripts.configureWorld": case "userScripts.getWorldConfigurations":
+    case "scripting.registerContentScripts": case "scripting.updateContentScripts": case "scripting.unregisterContentScripts": case "scripting.getRegisteredContentScripts":
+      return regRpc(d, kind, p);
+    case "tabs.remove": { for (const id of [].concat(p ?? [])) { const t = B.state.tabs.find(x => x.id === id); if (t) B.closeTab?.(t.id); } return null; }
+    case "tabs.highlight": return null;
     case "runtime.openOptionsPage":
       if (!rec.pages?.options) throw new Error("This extension has no options page.");
       openExtPage(d, "options"); return true;
@@ -283,7 +357,7 @@ function startBackground(d) {
   } catch (e) { bgWorkers.set(d.id, { status: "error", error: e.message }); return; }
   const entry = { worker, url, status: "running", error: "" };
   const ctx = { kind: "worker", entry };
-  if (d.justInstalled) { const list = devExts(); const item = list.find(x => x.id === d.id); if (item) { delete item.justInstalled; save("veyra-dev-extensions", list); } }
+  if (d.justInstalled) { const list = devExts(); const item = list.find(x => x.id === d.id); if (item) { delete item.justInstalled; saveDev(list); } }
   worker.onmessage = async ev => {
     const m = ev.data; if (!m) return;
     if (m.__veyraSendResponse) { pendingReplies.get(m.__veyraSendResponse)?.(m); return; }
@@ -307,6 +381,7 @@ function closeExtPage() {
   extPanel.cleanup();
   extPanel = null;
 }
+const PAGE_LS_KEY = "veyra-ext-page-ls";
 function openExtPage(d, slot) {
   const rec = chromeRecord(d);
   const page = rec?.pages?.[slot];
@@ -331,8 +406,9 @@ function openExtPage(d, slot) {
     if (ev.source !== frame.contentWindow) return;
     const m = ev.data; if (!m || typeof m !== "object") return;
     if (m.__veyraPageReady) {
-      host.post({ __veyraPageInit: { html: page.html, css: page.css, scripts: page.scripts, assets: page.assets, path: page.path, shim: buildExtensionShim({ ...rec, id: d.id, resources: { ...(rec.resources || {}), ...(page.assets || {}) }, startReason: "startup" }) } });
+      host.post({ __veyraPageInit: { localStorage: load(PAGE_LS_KEY, {})[d.id] || {}, html: page.html, css: page.css, scripts: page.scripts, assets: page.assets, path: page.path, shim: buildExtensionShim({ ...rec, id: d.id, resources: { ...(rec.resources || {}), ...(page.assets || {}) }, startReason: "startup" }) } });
     } else if (m.__veyraPageSize) { if (popup) frame.style.height = `${Math.max(80, Math.min(600, Number(m.__veyraPageSize.h) || 240))}px`; }
+    else if (m.__veyraPageStorage) { const all = load(PAGE_LS_KEY, {}); all[d.id] = m.__veyraPageStorage; save(PAGE_LS_KEY, all); }
     else if (m.__veyraPageClose) closeExtPage();
     else if (m.__veyraPageError) addLog("warn", `${rec.name} ${slot}: ${m.__veyraPageError}`);
     else if (m.__veyraSendResponse) pendingReplies.get(m.__veyraSendResponse)?.(m);
@@ -561,7 +637,7 @@ function installChrome(extension) {
   list.unshift(extension);
   const installed = list.slice(0, 50);
   for (const id of bgWorkers.keys()) if (!installed.some(item => item.id === id)) stopBackground(id);
-  save("veyra-dev-extensions", installed);
+  saveDev(installed);
   savePins(pins().filter(id => installed.some(item => item.id === id && item.action)));
   hooks.scheduleSync?.();
   applyAll();
@@ -582,7 +658,7 @@ function installExtension(pkg) {
   const cur = devExts(); const i = cur.findIndex(x => x.id === v.id);
   const installed = { ...v, enabled: true, installedAt: Date.now() };
   if (i >= 0) cur[i] = installed; else cur.unshift(installed);
-  save("veyra-dev-extensions", cur.slice(0, 50)); hooks.scheduleSync?.(); applyAll(); renderExtensions();
+  saveDev(cur.slice(0, 50)); hooks.scheduleSync?.(); applyAll(); renderExtensions();
   toast(`${v.name} installed`);
 }
 function clearLegacyBuiltins() {
@@ -617,6 +693,7 @@ export async function applyToTab(t) {
       const rec = chromeRecord(d);
       const script = active ? buildContentScriptSource(rec) : "";
       calls.push(["ext.script", { key: d.id, script }]);
+      calls.push(...registeredCalls(d, rec, t).calls);
       continue;
     }
     calls.push([d.script ? "ext.script" : "ext.css", d.script ? { key: d.id, script: active ? `${d.css ? `GM_addStyle(${JSON.stringify(d.css)});\n` : ""}${d.script}` : "" } : { key: d.id, css: active ? safeCss(d.css) : "" }]);
@@ -820,7 +897,7 @@ export async function renderExtensions() {
   grid.innerHTML = nav + (dev.length ? dev.map(d => card({ ...d, icon: "i-code" }, d.enabled, true)).join("") : `<div class="empty"><b>No installed extensions</b><span>Open the Store to install verified CSS extensions, or enable Developer mode to load your own package.</span></div>`);
   grid.onchange = e => {
     const sw = e.target.closest("[data-toggle]");
-    if (sw) { const list = devExts(); const d = list.find(x => x.id === sw.dataset.toggle); if (d) { d.enabled = sw.checked; save("veyra-dev-extensions", list); hooks.scheduleSync?.(); if (d.kind === "chrome") { sw.checked ? startBackground(d) : stopBackground(d.id); } applyAll(); renderExtensions(); } return; }
+    if (sw) { const list = devExts(); const d = list.find(x => x.id === sw.dataset.toggle); if (d) { d.enabled = sw.checked; saveDev(list); hooks.scheduleSync?.(); if (d.kind === "chrome") { sw.checked ? startBackground(d) : stopBackground(d.id); } applyAll(); renderExtensions(); } return; }
     if (e.target.id === "zoomRange") { settings.zoomDefault = Number(e.target.value) / 100; saveSettings(); }
   };
   grid.oninput = e => { if (e.target.id === "zoomRange") $("zoomVal").textContent = e.target.value + "%"; };
@@ -840,8 +917,8 @@ export async function renderExtensions() {
     const ob = e.target.closest("[data-ext-open]"); if (ob) { const d = devExts().find(x => x.id === ob.dataset.extOpen); if (d) openExtPage(d, ob.dataset.extSlot); return; }
     const cm = e.target.closest("[data-ext-menu]"); if (cm) { const d = devExts().find(x => x.id === cm.dataset.extMenu); if (d) fireContextMenu(d, cm.dataset.extItem); return; }
     const r = e.target.closest("[data-run]"); if (r) { runAction(r.dataset.run, r); return; }
-    const rm = e.target.closest("[data-remove]"); if (rm) { const old = devExts().find(x => x.id === rm.dataset.remove); const list = devExts().filter(x => x.id !== rm.dataset.remove); save("veyra-dev-extensions", list); hooks.scheduleSync?.(); if (old?.kind === "chrome") { stopBackground(old.id); savePins(pins().filter(id => id !== old.id)); const all = extStorageAll(); delete all[old.id]; save(EXT_STORAGE_KEY, all); hooks.scheduleSync?.(); } B.state.tabs.forEach(t => t.view === "page" && dtCall(t, old?.script || old?.kind === "chrome" ? "ext.script" : "ext.css", { key: rm.dataset.remove, ...(old?.script || old?.kind === "chrome" ? { script: "" } : { css: "" }) }).catch(() => {})); renderExtensions(); return; }
-    const ed = e.target.closest("[data-edit]"); if (ed) { const list = devExts(); const d = list.find(x => x.id === ed.dataset.edit); const { promptDialog } = await import("./core.js"); const res = await promptDialog({ title: `Edit ${d.name}`, fields: [{ name: d.script ? "script" : "css", label: d.script ? "Userscript" : "CSS", type: "textarea", value: d.script || d.css || "" }, { name: "matches", label: "Sites (comma separated, blank for all)", value: (d.matches || []).join(", ") }] }); if (!res) return; try { if (d.script) { const v = normalizeUserscript(res.script); Object.assign(d, v, { id: d.id, enabled: d.enabled }); } else { const v = normalizePackage({ ...d, css: res.css, matches: res.matches.split(",").map(x => x.trim()).filter(Boolean) }, d.source || "local"); Object.assign(d, v); } save("veyra-dev-extensions", list); hooks.scheduleSync?.(); applyAll(); renderExtensions(); toast("Extension updated"); } catch (err) { toast(err.message, { kind: "err" }); } }
+    const rm = e.target.closest("[data-remove]"); if (rm) { const old = devExts().find(x => x.id === rm.dataset.remove); const list = devExts().filter(x => x.id !== rm.dataset.remove); saveDev(list); hooks.scheduleSync?.(); if (old?.kind === "chrome") { stopBackground(old.id); savePins(pins().filter(id => id !== old.id)); const all = extStorageAll(); delete all[old.id]; save(EXT_STORAGE_KEY, all); hooks.scheduleSync?.(); } B.state.tabs.forEach(t => t.view === "page" && dtCall(t, old?.script || old?.kind === "chrome" ? "ext.script" : "ext.css", { key: rm.dataset.remove, ...(old?.script || old?.kind === "chrome" ? { script: "" } : { css: "" }) }).catch(() => {})); renderExtensions(); return; }
+    const ed = e.target.closest("[data-edit]"); if (ed) { const list = devExts(); const d = list.find(x => x.id === ed.dataset.edit); const { promptDialog } = await import("./core.js"); const res = await promptDialog({ title: `Edit ${d.name}`, fields: [{ name: d.script ? "script" : "css", label: d.script ? "Userscript" : "CSS", type: "textarea", value: d.script || d.css || "" }, { name: "matches", label: "Sites (comma separated, blank for all)", value: (d.matches || []).join(", ") }] }); if (!res) return; try { if (d.script) { const v = normalizeUserscript(res.script); Object.assign(d, v, { id: d.id, enabled: d.enabled }); } else { const v = normalizePackage({ ...d, css: res.css, matches: res.matches.split(",").map(x => x.trim()).filter(Boolean) }, d.source || "local"); Object.assign(d, v); } saveDev(list); hooks.scheduleSync?.(); applyAll(); renderExtensions(); toast("Extension updated"); } catch (err) { toast(err.message, { kind: "err" }); } }
   };
 }
 
@@ -887,7 +964,7 @@ async function loadManifestFile(file) {
     if (/==UserScript==/i.test(text) || /\.user\.js$/i.test(file.name)) {
       if (!settings.extensionDeveloperMode) throw new Error("Enable Developer mode before installing userscripts.");
       const v = normalizeUserscript(text); const cur = devExts(); const i = cur.findIndex(x => x.id === v.id); if (i >= 0) cur[i] = v; else cur.unshift(v);
-      save("veyra-dev-extensions", cur.slice(0, 50)); hooks.scheduleSync?.(); applyAll(); renderExtensions(); return toast(`${v.name} installed`);
+      saveDev(cur.slice(0, 50)); hooks.scheduleSync?.(); applyAll(); renderExtensions(); return toast(`${v.name} installed`);
     }
     const raw = JSON.parse(text); const list = Array.isArray(raw) ? raw : [raw];
     if (raw.manifest?.manifest_version || raw.manifest_version === 2 || raw.manifest_version === 3) {
@@ -898,12 +975,12 @@ async function loadManifestFile(file) {
     const checked = [];
     for (const x of list) { const v = normalizePackage(x, "local"); const r = await api("/api/extensions/verify", { method: "POST", json: x }); if (!r?.safe) throw new Error(r?.reason || `Extension ${v.id} failed security validation.`); checked.push(v); }
     const cur = devExts(); for (const v of checked) { const i = cur.findIndex(c => c.id === v.id); const installed = { ...v, enabled: true, installedAt: Date.now() }; if (i >= 0) cur[i] = installed; else cur.unshift(installed); }
-    save("veyra-dev-extensions", cur.slice(0, 50)); hooks.scheduleSync?.(); applyAll(); renderExtensions(); toast(`Installed ${checked.length} extension${checked.length === 1 ? "" : "s"}`);
+    saveDev(cur.slice(0, 50)); hooks.scheduleSync?.(); applyAll(); renderExtensions(); toast(`Installed ${checked.length} extension${checked.length === 1 ? "" : "s"}`);
   } catch (e) { toast(`Couldn't install package: ${e.message}`, { kind: "err", ms: 6000 }); }
 }
 
 export function initExtensions(b) {
-  B = b; clearLegacyBuiltins();
+  B = b; onBridgeEvent((tab, event, data) => { if (event === "ext.userscript" && tab) userScriptMessage(tab, data); }); clearLegacyBuiltins();
   hooks.openExtensionActions = () => openPuzzle($("menuBtn"));
   $("extBtn").onclick = () => $("popover").classList.contains("hidden") || !$("popover").querySelector(".ext-puzzle-list") ? openPuzzle() : closeFloating();
   $("pinnedExtensions")?.addEventListener("click", event => {
@@ -933,6 +1010,9 @@ export function initExtensions(b) {
   $("exportExtensionsBtn").onclick = () => { const packages = devExts().map(({ installedAt, source, verified, publisher, author, ...x }) => x.script ? x.script : x.kind === "chrome" ? { manifest: x.manifest, files: x.files } : ({ schema: "veyra-extension/v1", id: x.id, name: x.name, version: x.version, description: x.description, author, publisher, permissions: ["styles"], matches: x.matches, files: { "style.css": x.css }, published: false })); const blob = new Blob([JSON.stringify(packages.length === 1 ? packages[0] : packages, null, 2)], { type: "application/json" }); const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: "veyra-extension-packages.json" }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
   renderExtensions();
 
-  devExts().forEach(d => d.kind === "chrome" && d.enabled && startBackground(d));
+  // Big bundles are kept in IndexedDB; load them before anything reads the records.
+  const refs = load("veyra-dev-extensions", []).map(d => d?.filesRef).filter(Boolean);
+  const boot = () => devExts().forEach(d => d.kind === "chrome" && d.enabled && startBackground(d));
+  if (refs.length) loadAllFiles(refs).then(() => { chromeCache.clear(); applyAll(); renderExtensions(); boot(); }); else boot();
 }
 export { BUILTIN };
