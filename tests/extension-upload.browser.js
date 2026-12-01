@@ -27,7 +27,7 @@ await pg.evaluate(i=>localStorage.setItem("veyra-extension-pins",JSON.stringify(
 await pg.reload(); await pg.waitForTimeout(2500);
 await pg.locator("[data-run-extension]").first().click({timeout:8000}).catch(e=>console.log("click fail",e.message.slice(0,100)));
 await pg.waitForTimeout(3000);
-const fr = pg.frames().find(f=>f.url().includes("ext-page"));
+const fr = pg.frames().find(f=>f!==pg.mainFrame()&&f.parentFrame()===pg.mainFrame()&&/\.html(\?|#|$)/.test(f.url()));
 assert.ok(fr,"popup frame opened");assert.match(await fr.evaluate(()=>document.body.innerText),/Open in Veyra/);
 console.log("popup frame:", !!fr, fr ? (await fr.evaluate(()=>document.body.innerText)).slice(0,100).replace(/\n/g," | ") : "");
 console.log(errs.filter(e=>!e.includes("sandboxed")).slice(0,5));

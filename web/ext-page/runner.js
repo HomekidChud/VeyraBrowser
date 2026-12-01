@@ -40,10 +40,46 @@
     return nativeWinAdd(type, fn, opts);
   };
   window.close = function () { host.postMessage({ __veyraPageClose: true }, "*"); };
+  window.addEventListener("unhandledrejection", function (e) { try { console.error("EXT-REJECT", e.reason && (e.reason.stack || e.reason.message || e.reason)); } catch (x) {} });
+  window.addEventListener("error", function (e) { try { console.error("EXT-ERROR", e.message, e.filename, e.lineno); } catch (x) {} });
   window.addEventListener("error", function (e) { host.postMessage({ __veyraPageError: String(e.message || "error").slice(0, 300) }, "*"); });
+
+  // The frame has an opaque origin, so the real Web Storage objects throw. Provide working ones;
+  // localStorage is mirrored to Veyra, which keeps it per extension.
+  function makeStorage(seed, onChange) {
+    var data = Object.create(null);
+    Object.keys(seed || {}).forEach(function (k) { data[k] = String(seed[k]); });
+    var api = {
+      getItem: function (k) { k = String(k); return k in data ? data[k] : null; },
+      setItem: function (k, v) { data[String(k)] = String(v); if (onChange) onChange(data); },
+      removeItem: function (k) { delete data[String(k)]; if (onChange) onChange(data); },
+      clear: function () { data = Object.create(null); if (onChange) onChange(data); },
+      key: function (i) { return Object.keys(data)[i] === undefined ? null : Object.keys(data)[i]; }
+    };
+    return new Proxy(api, {
+      get: function (t, k) { if (k === "length") return Object.keys(data).length; if (k in t) return t[k]; return typeof k === "string" && k in data ? data[k] : undefined; },
+      set: function (t, k, v) { if (typeof k === "string") { data[k] = String(v); if (onChange) onChange(data); } return true; },
+      deleteProperty: function (t, k) { delete data[k]; if (onChange) onChange(data); return true; },
+      has: function (t, k) { return k in t || k in data; },
+      ownKeys: function () { return Object.keys(data); },
+      getOwnPropertyDescriptor: function (t, k) { return k in data ? { value: data[k], enumerable: true, configurable: true, writable: true } : undefined; }
+    });
+  }
+  function installStorage(seed) {
+    var timer = 0;
+    var ls = makeStorage(seed, function (d) { clearTimeout(timer); timer = setTimeout(function () { host.postMessage({ __veyraPageStorage: Object.assign({}, d) }, "*"); }, 300); });
+    var ss = makeStorage({}, null);
+    try { Object.defineProperty(window, "localStorage", { value: ls, configurable: true }); } catch (e) {}
+    try { Object.defineProperty(window, "sessionStorage", { value: ss, configurable: true }); } catch (e) {}
+    var cookie = "";
+    try { Object.defineProperty(document, "cookie", { get: function () { return cookie; }, set: function (v) { cookie = String(v).split(";")[0]; }, configurable: true }); } catch (e) {}
+  }
 
   async function start(init) {
     started = true;
+    installStorage(init.localStorage);
+    // Many extensions pick the view from location.pathname (for example /options.html).
+    try { history.replaceState(null, "", "/" + String(init.path || "").replace(/^\/+/, "")); } catch (e) { try { console.error("EXT-PATH", e.message); } catch (x) {} }
     var doc = new DOMParser().parseFromString(String(init.html || ""), "text/html");
     document.title = doc.title || "Extension";
     if (doc.documentElement.lang) document.documentElement.lang = doc.documentElement.lang;
