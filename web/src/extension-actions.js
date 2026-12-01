@@ -26,7 +26,8 @@ export function sameChromePackage(existing, incoming) {
 export function actionAvailability(extension, workerStatus) {
   if (extension?.kind !== "chrome" || !extension.action) return "No toolbar action";
   if (!extension.enabled) return "Disabled";
-  if (extension.action.defaultPopup) return "Popup not supported";
+  if (extension.action.defaultPopup && !extension.pages?.popup) return "Popup not supported";
+  if (extension.pages?.popup) return "";
   if (workerStatus !== "running") return "No running background";
   return "";
 }

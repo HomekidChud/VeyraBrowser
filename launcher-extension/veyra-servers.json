@@ -1,0 +1,10 @@
+{
+  "servers": [
+    {
+      "name": "Render (primary)",
+      "url": "https://veyraserver-xscy.onrender.com",
+      "kind": "render",
+      "priority": 10
+    }
+  ]
+}

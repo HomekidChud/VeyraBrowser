@@ -1,5 +1,5 @@
 // Veyra Browser extension service worker (Manifest V3; works in Chrome, Edge, Brave, Opera, Vivaldi, Firefox 121+).
-import { choose } from "./lib/servers.js";
+import { choose, probe } from "./lib/servers.js";
 import { getSettings, getBoot, getFrontend, ext } from "./lib/store.js";
 import { directSiteUrl, veyraLink } from "./lib/urls.js";
 
@@ -75,5 +75,10 @@ ext.omnibox.onInputEntered.addListener(async (text, disposition) => {
 ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== ext.runtime.id) return false;
   if (msg?.type === "refresh") { refreshStatus({ refreshBoot: !!msg.boot }).then(sendResponse, () => sendResponse(null)); return true; }
+  if (msg?.type === "probe") {
+    const urls = Array.isArray(msg.urls) ? msg.urls.slice(0, 60) : [];
+    Promise.all(urls.map(async u => [u, await probe(u, { timeoutMs: 6000 })])).then(list => sendResponse(Object.fromEntries(list)), () => sendResponse({}));
+    return true;
+  }
   return false;
 });

@@ -74,7 +74,7 @@ const mv3Files = {
   assert.deepEqual(rec.webAccessibleResources[0].resources, ["images/logo.png"]);
   assert.equal(rec.minimumChromeVersion, "126");
   assert.ok(rec.warnings.some(w => w.includes("all_frames")));
-  assert.ok(rec.warnings.some(w => w.includes("Action popups")));
+  assert.ok(rec.warnings.some(w => w.includes("popup page") && w.includes("missing")));
 
   assert.equal(rec.enabled, true);
 }
@@ -93,6 +93,7 @@ const mv3Files = {
   assert.equal(actionAvailability(rec, "error"), "No running background");
   assert.equal(actionAvailability({ ...rec, enabled: false }, "running"), "Disabled");
   assert.equal(actionAvailability({ ...rec, action: { defaultPopup: "popup.html" } }, "running"), "Popup not supported");
+  assert.equal(actionAvailability({ ...rec, action: { defaultPopup: "popup.html" }, pages: { popup: { path: "popup.html" } } }, "off"), "");
   assert.deepEqual(extensionPins(["chrome-a", {}, "chrome-a", "<script>", "chrome-b", "chrome-c", "chrome-d"]), ["chrome-a", "chrome-b", "chrome-c"]);
   assert.deepEqual(pinExtension(["chrome-a", "chrome-b"], "chrome-b"), ["chrome-a"]);
   assert.deepEqual(pinExtension(["chrome-a"], "chrome-b"), ["chrome-a", "chrome-b"]);
@@ -144,8 +145,8 @@ const mv3Files = {
   assert.doesNotThrow(() => classifyPermissions(dangerous));
 
   const ok = classifyPermissions(["storage", "unlimitedStorage", "alarms", "tabs"]);
-  assert.deepEqual(ok.granted.sort(), ["storage", "unlimitedStorage"]);
-  assert.deepEqual(ok.unsupported.sort(), ["alarms", "tabs"]);
+  assert.deepEqual(ok.granted.sort(), ["alarms", "storage", "unlimitedStorage"]);
+  assert.deepEqual(ok.unsupported.sort(), ["tabs"]);
 }
 
 {

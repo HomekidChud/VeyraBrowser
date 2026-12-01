@@ -1,5 +1,5 @@
 import { getSettings, saveSettings, getStatus, getBoot, ext } from "./lib/store.js";
-import { KINDS, normalizeApi, probe, DEFAULT_LOCAL } from "./lib/servers.js";
+import { KINDS, normalizeApi, DEFAULT_LOCAL } from "./lib/servers.js";
 import { normalizeFrontend } from "./lib/urls.js";
 
 const $ = id => document.getElementById(id);
@@ -64,7 +64,8 @@ $("check").onclick = async () => {
   collect(); msg("Checking…");
   const urls = [...settings.servers.map(s => s.url), settings.localUrl].map(normalizeApi).filter(Boolean);
   if (!(await ensureHostAccess(urls))) { msg("Permission denied for one of these servers."); return; }
-  await Promise.all(urls.map(async u => health.set(u, await probe(u, { timeoutMs: 6000 }))));
+  const results = await ext.runtime.sendMessage({ type: "probe", urls }).catch(() => null) || {};
+  urls.forEach(u => health.set(u, results[u] || { ok: false, error: "No answer" }));
   draw(); msg("");
 };
 

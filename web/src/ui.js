@@ -2,8 +2,8 @@ import {
   API, $, qsa, esc, hostOf, displayUrl, uid, fmtClock, timeAgo, letterIcon, debounce, isMac, settings, saveSettings, load, save,
   api, auth, setAuth, isAdmin, hooks, toast, promptDialog, openFloating, closeFloating, ctxMenu, engineName, addLog, copyText, VERSION, migrateSettings, INCOGNITO, APP_BASE
 } from "./core.js?v=8.36.1-resilience";
-import { initExtensions } from "./extensions.js?v=8.36.0-workbench";
-import { initSettings } from "./settings.js?v=8.44.3-search-privacy";
+import { initExtensions } from "./extensions.js?v=8.46.0-ext-pages";
+import { initSettings } from "./settings.js?v=8.46.0-ext-pages";
 import { originalSiteUrl } from "./site-recovery.js?v=1";
 import { accountDestination } from "./account-navigation.js?v=2";
 import { WORKSPACE_PRESETS, validColour, tabLayout, clampNumber } from "./workspace.js?v=3";
@@ -512,7 +512,7 @@ function wireOmnibox() {
   a.addEventListener("input", () => { omniSel = -1; updateOmni(a.value); });
   a.addEventListener("keydown", e => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { if (!omniItems.length) return; e.preventDefault(); omniSel = (omniSel + (e.key === "ArrowDown" ? 1 : -1) + omniItems.length + 1) % (omniItems.length + 1) - (0); if (omniSel >= omniItems.length) omniSel = -1; renderOmni(omniItems); if (omniSel >= 0) a.value = omniItems[omniSel].search ? omniItems[omniSel].v : omniItems[omniSel].v; return; }
-    if (e.key === "Enter") { e.preventDefault(); const it = omniItems[omniSel]; const v = it ? it.v : a.value; hideOmni(); a.blur(); if (e.altKey || e.metaKey && !isMac) B.go(v, { newTab: true }); else B.go(v); return; }
+    if (e.key === "Enter") { e.preventDefault(); const it = omniItems[omniSel]; const v = it ? it.v : a.value; if (hooks.extOmnibox?.(a.value)) { hideOmni(); a.blur(); a.value = ""; B.updateIdentity(); return; } hideOmni(); a.blur(); if (e.altKey || e.metaKey && !isMac) B.go(v, { newTab: true }); else B.go(v); return; }
     if (e.key === "Escape") { e.preventDefault(); hideOmni(); a.value = ""; B.updateIdentity(); B.renderActive({ push: false }); a.select(); }
   });
   $("omniPop").addEventListener("mousedown", e => { const el = e.target.closest("[data-i]"); if (!el) return; e.preventDefault(); const it = omniItems[Number(el.dataset.i)]; hideOmni(); a.blur(); B.go(it.v); });

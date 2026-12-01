@@ -1,9 +1,11 @@
 const str = (v, max) => String(v ?? "").trim().slice(0, max);
 const arr = v => Array.isArray(v) ? v : [];
 
+import { prepareScript, buildExtensionPage, parseServerList } from "./extension-bundle.js";
+
 export const RUN_AT_VALUES = ["document_start", "document_end", "document_idle"];
 
-export const SUPPORTED_PERMISSIONS = new Set(["storage", "unlimitedStorage"]);
+export const SUPPORTED_PERMISSIONS = new Set(["storage", "unlimitedStorage", "alarms", "contextMenus", "activeTab"]);
 
 export const DENIED_PERMISSIONS = new Set([
   "nativeMessaging", "cookies", "webRequest", "webRequestBlocking", "webRequestAuthProvider",
@@ -215,8 +217,9 @@ export function parseChromeManifest(manifest, files = {}) {
   if (bg && typeof bg === "object") {
     if (mv === 3 && bg.service_worker) {
       const code = readFiles(files, [bg.service_worker], "background service worker", true)[0];
-      background = { kind: "service_worker", serviceWorker: String(bg.service_worker), type: String(bg.type || "classic"), scripts: [code] };
-      if (bg.type === "module" && /^\s*import\b/m.test(code)) warnings.push("The service worker uses ES module imports, which Veyra's blob workers cannot resolve; background may fail to start.");
+      let bundled = code;
+      try { bundled = prepareScript(files, String(bg.service_worker)); } catch (e) { warnings.push(`Service worker could not be bundled: ${e.message}`); }
+      background = { kind: "service_worker", serviceWorker: String(bg.service_worker), type: String(bg.type || "classic"), scripts: [bundled] };
       if (/\bimportScripts\s*\(\s*["']/.test(code)) warnings.push("The background code calls importScripts() with a relative path, which blob workers cannot resolve.");
     } else if (arr(bg.scripts).length) {
       if (mv === 3) warnings.push("MV3 manifests should use background.service_worker; treating background.scripts as classic scripts.");
@@ -229,7 +232,20 @@ export function parseChromeManifest(manifest, files = {}) {
     }
   }
 
-  if (!contentScripts.length && !background) throw new Error("This manifest has no supported content scripts, styles, or background code.");
+  const actionPopup = (manifest.action || manifest.browser_action)?.default_popup;
+  const optionsPath = manifest.options_ui?.page || manifest.options_page || null;
+  const pageSources = {};
+  const pages = {};
+  for (const [slot, path] of [["popup", actionPopup], ["options", optionsPath]]) {
+    if (!path) continue;
+    const built = buildExtensionPage(files, String(path));
+    if (!built) { warnings.push(`The ${slot} page "${path}" is missing from the bundle.`); continue; }
+    warnings.push(...built.warnings);
+    pages[slot] = { path: String(path), html: built.html, css: built.css, scripts: built.scripts, assets: built.assets };
+  }
+  const serverFile = Object.keys(files).find(k => /(^|\/)veyra-servers\.json$/.test(k));
+  const servers = serverFile ? parseServerList(files[serverFile]) : [];
+  if (!contentScripts.length && !background && !Object.keys(pages).length && !manifest.action && !manifest.browser_action) throw new Error("This manifest has no supported content scripts, styles, or background code.");
 
   const allCode = [...jsParts, ...(background ? background.scripts : [])].join("\n");
   if (allCode && /@(?:require|resource|connect)\b/i.test(allCode)) throw new Error("Remote userscript dependencies and network grants are blocked.");
@@ -279,11 +295,16 @@ export function parseChromeManifest(manifest, files = {}) {
     iconData: actionIconData,
     defaultPopup: actionMeta.default_popup ? String(actionMeta.default_popup) : null
   } : null;
-  if (action?.defaultPopup) warnings.push("Action popups are not supported; the action is recorded as metadata only.");
+  if (action?.defaultPopup && !pages.popup) warnings.push("The action popup could not be loaded.");
 
-  if (manifest.options_ui || manifest.options_page) warnings.push("Options pages are not supported.");
   if (manifest.devtools_page) warnings.push("devtools_page is not supported.");
-  if (manifest.commands) warnings.push("Keyboard commands are not supported.");
+  const commands = {};
+  for (const [cname, c] of Object.entries(manifest.commands && typeof manifest.commands === "object" ? manifest.commands : {}).slice(0, 20)) {
+    const key = c?.suggested_key;
+    const suggested = typeof key === "string" ? key : (key?.default || key?.windows || key?.linux || "");
+    commands[cname] = { description: substituteMessages(str(c?.description, 120), messages), suggestedKey: String(suggested || "") };
+  }
+  const omnibox = manifest.omnibox?.keyword ? { keyword: str(manifest.omnibox.keyword, 30) } : null;
   if (manifest.externally_connectable) warnings.push("externally_connectable is not supported.");
 
   const minimumChromeVersion = str(manifest.minimum_chrome_version, 12);
@@ -297,6 +318,7 @@ export function parseChromeManifest(manifest, files = {}) {
     name,
     version: version || "1.0.0",
     description: substituteMessages(str(manifest.description, 300), messages) || `Imported Chrome MV${mv} extension`,
+    pages, commands, omnibox, servers,
     icons, iconData,
     contentScripts,
     css: cssParts.join("\n"),
@@ -538,17 +560,20 @@ ${code}
   return parts.join("\n\n");
 }
 
-export function buildBackgroundWorkerSource(ext) {
+export function buildExtensionShim(ext) {
   const manifest = {
     manifest_version: ext.manifestVersion,
     name: ext.name,
     version: ext.version,
     description: ext.description,
     permissions: [...(ext.permissions?.granted || []), ...(ext.permissions?.unsupported || [])],
-    host_permissions: ext.hostPermissions || []
+    host_permissions: ext.hostPermissions || [],
+    commands: ext.commands || {},
+    omnibox: ext.omnibox || undefined,
+    options_page: ext.pages?.options ? ext.pages.options.path : undefined,
+    action: ext.action ? { default_title: ext.action.defaultTitle, default_popup: ext.pages?.popup ? ext.pages.popup.path : undefined } : undefined
   };
-  const code = arr(ext.background?.scripts).join("\n;\n");
-  return `${`self.chrome = (function () {
+  return `self.chrome = (function () {
   var EXT_ID = ${JSON.stringify(ext.id)};
   var MANIFEST = ${JSON.stringify(manifest)};
   var RESOURCES = ${JSON.stringify(ext.resources || {})};
@@ -587,11 +612,15 @@ export function buildBackgroundWorkerSource(ext) {
     },
     sendMessage: function (msg, cb) {
       lastError = null;
-      rpc("sendMessage", msg).then(function (r) {
-        if (cb) { lastError = r && r.lastError ? r.lastError : null; cb(r ? r.response : undefined); }
+      var pr = rpc("sendMessage", msg).then(function (r) {
+        if (cb) { lastError = r && r.lastError ? r.lastError : null; cb(r ? r.response : undefined); try { return undefined; } finally { lastError = null; } }
+        if (r && r.lastError) throw new Error(r.lastError.message || "Could not establish connection. Receiving end does not exist.");
+        return r ? r.response : undefined;
       }, function (e) {
-        if (cb) { lastError = { message: e.message }; cb(); }
+        if (cb) { lastError = { message: e.message }; cb(); lastError = null; return undefined; }
+        throw e;
       });
+      return cb ? undefined : pr;
     },
     onMessage: {
       addListener: function (fn) { if (typeof fn === "function") listeners.add(fn); },
@@ -700,6 +729,127 @@ export function buildBackgroundWorkerSource(ext) {
       onChanged: { addListener: function () {}, removeListener: function () {}, hasListener: function () { return false; } }
     }
   };
+  var events = {};
+  function evt(name) {
+    var set = events[name] = events[name] || new Set();
+    return {
+      addListener: function (fn) { if (typeof fn === "function") set.add(fn); },
+      removeListener: function (fn) { set.delete(fn); },
+      hasListener: function (fn) { return set.has(fn); },
+      hasListeners: function () { return set.size > 0; }
+    };
+  }
+  function settle(promise, cb) {
+    if (typeof cb !== "function") return promise;
+    promise.then(function (v) { lastError = null; cb(v); }, function (e) {
+      lastError = { message: e.message };
+      try { cb(); } finally { lastError = null; }
+    });
+    return undefined;
+  }
+  runtime.onStartup = evt("runtime.onStartup");
+  runtime.openOptionsPage = function (cb) { return settle(rpc("runtime.openOptionsPage"), cb); };
+  runtime.reload = function () {};
+  runtime.getPlatformInfo = function (cb) { return settle(Promise.resolve({ os: "linux", arch: "x86-64", nacl_arch: "x86-64" }), cb); };
+  runtime.getBackgroundPage = function (cb) { return settle(Promise.resolve(self), cb); };
+  tabs.update = function (tabId, props, cb) {
+    if (tabId && typeof tabId === "object") { cb = props; props = tabId; tabId = undefined; }
+    return settle(rpc("tabs.update", { tabId: tabId, props: props || {} }), cb);
+  };
+  tabs.onCreated = evt("tabs.onCreated");
+  tabs.onUpdated = evt("tabs.onUpdated");
+  tabs.onActivated = evt("tabs.onActivated");
+  tabs.onRemoved = evt("tabs.onRemoved");
+  var alarmTimers = {};
+  var alarmInfo = {};
+  function fireAlarm(name) {
+    var a = alarmInfo[name]; if (!a) return;
+    var out = { name: name, scheduledTime: Date.now(), periodInMinutes: a.periodInMinutes };
+    if (!a.periodInMinutes) { delete alarmInfo[name]; delete alarmTimers[name]; }
+    var set = events["alarms.onAlarm"];
+    if (set) set.forEach(function (fn) { try { fn(out); } catch (e) {} });
+  }
+  function clearAlarm(name) {
+    var t = alarmTimers[name];
+    if (t) { clearTimeout(t.first); clearInterval(t.repeat); }
+    var had = !!alarmInfo[name];
+    delete alarmTimers[name]; delete alarmInfo[name];
+    return had;
+  }
+  var base_alarms = {
+    create: function (name, info) {
+      if (name && typeof name === "object") { info = name; name = ""; }
+      name = String(name || ""); info = info || {};
+      clearAlarm(name);
+      var periodMs = info.periodInMinutes > 0 ? Math.max(info.periodInMinutes, 0.1) * 60000 : 0;
+      var delayMs = info.when ? Math.max(0, info.when - Date.now()) : info.delayInMinutes != null ? Math.max(0, info.delayInMinutes * 60000) : periodMs;
+      if (!periodMs && info.when == null && info.delayInMinutes == null) throw new Error("alarms.create needs when, delayInMinutes or periodInMinutes.");
+      alarmInfo[name] = { name: name, scheduledTime: Date.now() + delayMs, periodInMinutes: periodMs ? periodMs / 60000 : undefined };
+      var t = alarmTimers[name] = {};
+      t.first = setTimeout(function () {
+        fireAlarm(name);
+        if (periodMs && alarmInfo[name]) t.repeat = setInterval(function () { fireAlarm(name); }, periodMs);
+      }, delayMs);
+    },
+    get: function (name, cb) { if (typeof name === "function") { cb = name; name = ""; } return settle(Promise.resolve(alarmInfo[String(name || "")]), cb); },
+    getAll: function (cb) { return settle(Promise.resolve(Object.keys(alarmInfo).map(function (k) { return alarmInfo[k]; })), cb); },
+    clear: function (name, cb) { if (typeof name === "function") { cb = name; name = ""; } return settle(Promise.resolve(clearAlarm(String(name || ""))), cb); },
+    clearAll: function (cb) { var any = Object.keys(alarmInfo).length > 0; Object.keys(alarmInfo).forEach(clearAlarm); return settle(Promise.resolve(any), cb); },
+    onAlarm: evt("alarms.onAlarm")
+  };
+  var menuItems = {};
+  var menuSeq = 0;
+  function syncMenus() { rpc("contextMenus.sync", Object.keys(menuItems).map(function (k) { return menuItems[k]; })).catch(function () {}); }
+  var base_contextMenus = {
+    create: function (props, cb) {
+      props = props || {};
+      var id = props.id != null ? props.id : "menu-" + (++menuSeq);
+      menuItems[id] = { id: id, title: String(props.title || ""), type: props.type || "normal", parentId: props.parentId, contexts: props.contexts || ["page"] };
+      syncMenus();
+      if (typeof cb === "function") Promise.resolve().then(function () { cb(); });
+      return id;
+    },
+    update: function (id, props, cb) { if (menuItems[id]) { for (var k in props) menuItems[id][k] = props[k]; syncMenus(); } return settle(Promise.resolve(), cb); },
+    remove: function (id, cb) { delete menuItems[id]; syncMenus(); return settle(Promise.resolve(), cb); },
+    removeAll: function (cb) { menuItems = {}; syncMenus(); return settle(Promise.resolve(), cb); },
+    onClicked: evt("contextMenus.onClicked")
+  };
+  var base_omnibox = {
+    setDefaultSuggestion: function (s) { rpc("omnibox.setDefaultSuggestion", s || {}).catch(function () {}); },
+    onInputStarted: evt("omnibox.onInputStarted"),
+    onInputChanged: evt("omnibox.onInputChanged"),
+    onInputEntered: evt("omnibox.onInputEntered"),
+    onInputCancelled: evt("omnibox.onInputCancelled")
+  };
+  var base_commands = {
+    getAll: function (cb) {
+      var c = MANIFEST.commands || {};
+      return settle(Promise.resolve(Object.keys(c).map(function (k) { return { name: k, description: c[k].description || "", shortcut: c[k].suggestedKey || "" }; })), cb);
+    },
+    onCommand: evt("commands.onCommand")
+  };
+  var base_permissions = {
+    contains: function (q, cb) { return settle(rpc("permissions.contains", q || {}), cb); },
+    getAll: function (cb) { return settle(rpc("permissions.getAll"), cb); },
+    request: function (q, cb) { return settle(rpc("permissions.request", q || {}), cb); },
+    remove: function (q, cb) { return settle(rpc("permissions.remove", q || {}), cb); },
+    onAdded: evt("permissions.onAdded"),
+    onRemoved: evt("permissions.onRemoved")
+  };
+  action.setTitle = function (d, cb) { return actionRpc("action.setTitle", d, cb); };
+  action.getTitle = function (d, cb) { return actionRpc("action.getTitle", d, cb); };
+  action.setPopup = function (d, cb) { return actionRpc("action.setPopup", d, cb); };
+  action.setIcon = function (d, cb) { return actionRpc("action.setIcon", { path: d && typeof d.path === "string" ? d.path : undefined }, cb); };
+  action.setBadgeBackgroundColor = function (d, cb) { return actionRpc("action.setBadgeBackgroundColor", d, cb); };
+  action.setBadgeTextColor = function (d, cb) { return actionRpc("action.setBadgeTextColor", d, cb); };
+  action.openPopup = function (d, cb) { return actionRpc("action.openPopup", d, cb); };
+  action.enable = function (t, cb) { return settle(Promise.resolve(), typeof t === "function" ? t : cb); };
+  action.disable = action.enable;
+  base.alarms = base_alarms; base.contextMenus = base_contextMenus; base.omnibox = base_omnibox;
+  base.commands = base_commands; base.permissions = base_permissions;
+  base.storage.onChanged = evt("storage.onChanged");
+  base.storage.session = deliver("session");
+  base.extension = { getURL: runtime.getURL, getBackgroundPage: runtime.getBackgroundPage, inIncognitoContext: false };
   self.onmessage = function (ev) {
     var m = ev.data;
     if (!m) return;
@@ -712,11 +862,22 @@ export function buildBackgroundWorkerSource(ext) {
       }
       return;
     }
+    if (m.__veyraEvent) {
+      var evs = events[m.__veyraEvent];
+      if (evs) evs.forEach(function (fn) { try { fn.apply(null, m.args || []); } catch (e) {} });
+      return;
+    }
     if (m.__veyraMessage) {
-      var respond = function (response) { self.postMessage({ __veyraSendResponse: m.__veyraMessage, response: response }); };
+      var answered = false, waiting = false;
+      var respond = function (response) { if (answered) return; answered = true; self.postMessage({ __veyraSendResponse: m.__veyraMessage, response: response }); };
       listeners.forEach(function (fn) {
-        try { fn(m.message, { id: EXT_ID }, respond); } catch (e) {}
+        try {
+          var ret = fn(m.message, { id: EXT_ID }, respond);
+          if (ret === true) waiting = true;
+          else if (ret && typeof ret.then === "function") { waiting = true; ret.then(respond, function () { respond(undefined); }); }
+        } catch (e) {}
       });
+      if (!answered && !waiting) { answered = true; self.postMessage({ __veyraSendResponse: m.__veyraMessage, response: undefined, noReceiver: listeners.size === 0 }); }
     }
     if (m.__veyraActionClick) {
       actionListeners.forEach(function (fn) {
@@ -733,11 +894,16 @@ export function buildBackgroundWorkerSource(ext) {
     },
     has: function () { return true; }
   });
-  queueMicrotask(function () {
-    installed.forEach(function (fn) { try { fn({ reason: "install" }); } catch (e) {} });
+  if (!self.__veyraPage) queueMicrotask(function () {
+    var startup = ${JSON.stringify(ext.startReason === "startup")};
+    if (startup) { var ss = events["runtime.onStartup"]; if (ss) ss.forEach(function (fn) { try { fn(); } catch (e) {} }); }
+    else installed.forEach(function (fn) { try { fn({ reason: "install" }); } catch (e) {} });
   });
   return chromeObj;
-})();`}
+})();`;
+}
 
-${code}`;
+export function buildBackgroundWorkerSource(ext) {
+  const code = arr(ext.background?.scripts).join("\n;\n");
+  return `${buildExtensionShim(ext)}\n\n${code}`;
 }

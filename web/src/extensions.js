@@ -1,7 +1,8 @@
 import { $, esc, hostOf, uid, load, save, settings, saveSettings, hooks, toast, openFloating, closeFloating, api, addLog, copyText, INCOGNITO } from "./core.js?v=8.36.1-resilience";
 import { dtCall, isRemote } from "./bridge.js?v=8.36.0-workbench";
-import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS } from "./extension-manifest.js?v=8.34.0";
-import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "./extension-actions.js?v=8.34.0";
+import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS } from "./extension-manifest.js?v=8.46.0-ext-pages";
+import { loadPool, savePool } from "./server-pool.js?v=8.46.0-ext-pages";
+import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "./extension-actions.js?v=8.46.0-ext-pages";
 
 let B;
 const BUILTIN = [];
@@ -86,6 +87,7 @@ function normalizeBrowserManifest(manifest, files = {}, source = "browser-manife
     matches: rec.matches, excludeMatches: rec.excludeMatches,
     permissions: rec.permissions, hostPermissions: rec.hostPermissions,
     iconData: rec.iconData || {}, action: rec.action || null,
+    servers: rec.servers || [],
     warnings: rec.warnings, backgroundKind: rec.background?.kind || null,
     minimumChromeVersion: rec.minimumChromeVersion,
     enabled: true, installedAt: Date.now(), source, verified: false,
@@ -117,51 +119,177 @@ async function deliverExtMessage(d, msg) {
   for (const fn of extMessageListeners) { try { const r = await fn(msg, { id: d.id, name: d.name }); if (r !== undefined) return { response: r }; } catch (e) {} }
   return { response: undefined };
 }
+const actState = new Map();
+const stateOf = id => { if (!actState.has(id)) actState.set(id, {}); return actState.get(id); };
+const ctxMenus = new Map();
+const pageHosts = new Map();
+const sessionStores = new Map();
+const pendingReplies = new Map();
+let replySeq = 0;
+const OPTIONAL_KEY = "veyra-ext-optional";
+const optionalGranted = id => load(OPTIONAL_KEY, {})[id] || { permissions: [], origins: [] };
+
+function postAll(id, name, args) {
+  const e = bgWorkers.get(id);
+  try { e?.worker?.postMessage({ __veyraEvent: name, args }); } catch {}
+  pageHosts.get(id)?.forEach(h => { try { h.post({ __veyraEvent: name, args }); } catch {} });
+}
+function askContext(post, message, timeoutMs = 30000) {
+  return new Promise(resolve => {
+    const n = ++replySeq;
+    const timer = setTimeout(() => { pendingReplies.delete(n); resolve(null); }, timeoutMs);
+    pendingReplies.set(n, r => { clearTimeout(timer); pendingReplies.delete(n); resolve(r); });
+    try { post({ __veyraMessage: n, message }); } catch { clearTimeout(timer); pendingReplies.delete(n); resolve(null); }
+  });
+}
+async function routeMessage(d, ctx, message) {
+  const targets = ctx.kind === "page"
+    ? [bgWorkers.get(d.id)?.status === "running" ? { post: m => bgWorkers.get(d.id).worker.postMessage(m) } : null]
+    : [...(pageHosts.get(d.id) || [])];
+  for (const t of targets.filter(Boolean)) {
+    const r = await askContext(t.post, message);
+    if (r && !r.noReceiver) return { response: r.response };
+  }
+  return deliverExtMessage(d, message);
+}
+function areaGet(id, area) {
+  if (area === "session") return sessionStores.get(id) || {};
+  return extStoreArea(id, area);
+}
+function areaSet(id, area, value) {
+  if (area === "session") sessionStores.set(id, value); else extSaveArea(id, area, value);
+}
+function storageRpc(d, kind, payload) {
+  const area = kind.startsWith("storage.sync") ? "sync" : kind.startsWith("storage.session") ? "session" : "local";
+  const old = areaGet(d.id, area);
+  const changes = {};
+  if (kind.endsWith(".get")) return old;
+  if (kind.endsWith(".set")) {
+    const items = payload && typeof payload === "object" ? payload : {};
+    for (const k of Object.keys(items)) changes[k] = { oldValue: old[k], newValue: items[k] };
+    areaSet(d.id, area, { ...old, ...items });
+  } else if (kind.endsWith(".remove")) {
+    const next = { ...old };
+    for (const k of payload || []) { if (k in next) changes[k] = { oldValue: old[k] }; delete next[k]; }
+    areaSet(d.id, area, next);
+  } else if (kind.endsWith(".clear")) {
+    for (const k of Object.keys(old)) changes[k] = { oldValue: old[k] };
+    areaSet(d.id, area, {});
+  } else return null;
+  if (Object.keys(changes).length) postAll(d.id, "storage.onChanged", [changes, area]);
+  return true;
+}
+function setBadgeColor(id, value) {
+  let css = "";
+  if (Array.isArray(value) && value.length >= 3) css = `rgba(${value.slice(0, 3).map(n => Math.max(0, Math.min(255, Number(n) | 0))).join(",")},${value.length > 3 ? Math.max(0, Math.min(1, Number(value[3]) > 1 ? Number(value[3]) / 255 : Number(value[3]))) : 1})`;
+  else if (typeof value === "string" && /^(#[0-9a-f]{3,8}|[a-z]{3,20})$/i.test(value)) css = value;
+  stateOf(id).color = css;
+  for (const b of document.querySelectorAll("[data-extension-badge]")) if (b.dataset.extensionBadge === id) b.style.background = css;
+}
+function patternsAllow(rec, origin) {
+  const hosts = [...(rec.hostPermissions || []), ...(optionalGranted(rec.id).origins || [])];
+  return hosts.includes(origin) || hosts.some(h => { try { return matchesUrl([h], origin.replace(/\*$/, "")); } catch { return false; } });
+}
+function optionalDeclared(d) {
+  const m = d.manifest || {};
+  return { permissions: (m.optional_permissions || []).map(String), origins: [...(m.optional_host_permissions || []), ...(m.optional_permissions || []).filter(x => /^(https?|\*):\/\//.test(String(x)))].map(String) };
+}
+async function permissionsRpc(d, rec, kind, q) {
+  const wantP = Array.isArray(q?.permissions) ? q.permissions.map(String) : [];
+  const wantO = Array.isArray(q?.origins) ? q.origins.map(String) : [];
+  const opt = optionalGranted(d.id);
+  const have = new Set([...(rec.permissions?.granted || []), ...(rec.permissions?.unsupported || []), ...opt.permissions]);
+  const has = () => wantP.every(x => have.has(x)) && wantO.every(o => patternsAllow(rec, o));
+  if (kind === "permissions.getAll") return { permissions: [...have], origins: [...new Set([...(rec.hostPermissions || []), ...opt.origins])] };
+  if (kind === "permissions.contains") return has();
+  const store = load(OPTIONAL_KEY, {});
+  if (kind === "permissions.remove") {
+    const cur = store[d.id] || { permissions: [], origins: [] };
+    store[d.id] = { permissions: cur.permissions.filter(x => !wantP.includes(x)), origins: cur.origins.filter(x => !wantO.includes(x)) };
+    save(OPTIONAL_KEY, store); return true;
+  }
+  if (has()) return true;
+  const decl = optionalDeclared(d);
+  if (!wantP.every(x => have.has(x) || (decl.permissions.includes(x) && !DENIED_PERMS.has(x))) || !wantO.every(o => patternsAllow(rec, o) || decl.origins.includes(o))) throw new Error("Only permissions listed under optional_permissions can be requested.");
+  if (!window.confirm(`${d.name} requests access to:\n${[...wantP, ...wantO].join("\n") || "(nothing)"}\n\nAllow?`)) return false;
+  const cur = store[d.id] || { permissions: [], origins: [] };
+  store[d.id] = { permissions: [...new Set([...cur.permissions, ...wantP])], origins: [...new Set([...cur.origins, ...wantO])] };
+  save(OPTIONAL_KEY, store);
+  return true;
+}
+const DENIED_PERMS = new Set(["cookies", "webRequest", "webRequestBlocking", "debugger", "nativeMessaging", "proxy", "management", "history", "downloads", "privacy", "browsingData", "declarativeNetRequest", "declarativeNetRequestWithHostAccess", "desktopCapture", "tabCapture", "pageCapture", "clipboardRead", "clipboardWrite", "geolocation", "identity", "system.storage", "topSites", "bookmarks"]);
+
+async function hostRpc(d, ctx, m) {
+  const rec = chromeRecord(d);
+  const kind = String(m.kind || ""), p = m.payload;
+  const st = stateOf(d.id);
+  if (kind.startsWith("storage.")) return storageRpc(d, kind, p);
+  switch (kind) {
+    case "sendMessage": return routeMessage(d, ctx, p);
+    case "tabs.query": return veyraTabsQuery(p);
+    case "tabs.get": return veyraTabGet(p);
+    case "tabs.create": return veyraTabCreate(p);
+    case "tabs.update": return veyraTabUpdate(p);
+    case "tabs.sendMessage": return veyraTabSendMessage(d, p);
+    case "scripting.executeScript": return veyraExecuteScript(d, p);
+    case "runtime.openOptionsPage":
+      if (!rec.pages?.options) throw new Error("This extension has no options page.");
+      openExtPage(d, "options"); return true;
+    case "contextMenus.sync":
+      if (!rec.permissions?.granted?.includes("contextMenus")) throw new Error("The contextMenus permission is required.");
+      ctxMenus.set(d.id, (Array.isArray(p) ? p : []).slice(0, 30).map(i => ({ id: String(i.id).slice(0, 80), title: String(i.title || "").slice(0, 80), type: i.type === "separator" ? "separator" : "normal", parentId: i.parentId != null ? String(i.parentId) : "", contexts: (Array.isArray(i.contexts) ? i.contexts : ["page"]).map(String) })));
+      if ($("extensionsGrid")?.isConnected) renderExtensions();
+      return true;
+    case "omnibox.setDefaultSuggestion": return true;
+    case "action.getUserSettings": return { isOnToolbar: pins().includes(d.id) };
+    case "action.getBadgeText":
+    case "action.setBadgeText": {
+      if (!rec.action) throw new Error("This extension has no declared toolbar action.");
+      if (p?.tabId != null) throw new Error("Veyra supports extension-wide badge text, not per-tab badges.");
+      if (kind === "action.getBadgeText") return st.badge || "";
+      if (ctx.kind === "worker" && bgWorkers.get(d.id) !== ctx.entry) return null;
+      const text = actionBadge(p?.text);
+      if (text !== st.badge) {
+        st.badge = text;
+        for (const badge of document.querySelectorAll("[data-extension-badge]")) if (badge.dataset.extensionBadge === d.id) badge.textContent = text;
+      }
+      return null;
+    }
+    case "action.setBadgeBackgroundColor": setBadgeColor(d.id, p?.color); return null;
+    case "action.setBadgeTextColor": return null;
+    case "action.setTitle": st.title = String(p?.title || "").slice(0, 100); renderPinnedExtensions(); return null;
+    case "action.getTitle": return st.title ?? rec.action?.defaultTitle ?? rec.name;
+    case "action.setPopup": st.popup = typeof p?.popup === "string" ? p.popup : ""; renderPinnedExtensions(); return null;
+    case "action.setIcon": {
+      const f = typeof p?.path === "string" ? d.files?.[p.path] : "";
+      if (typeof f === "string" && safeExtensionIcon(f)) { st.icon = f; renderPinnedExtensions(); }
+      return null;
+    }
+    case "action.openPopup": if (rec.pages?.popup) { openExtPage(d, "popup"); return null; } throw new Error("This extension has no popup.");
+    case "permissions.contains": case "permissions.getAll": case "permissions.request": case "permissions.remove":
+      return permissionsRpc(d, rec, kind, p);
+    default: return null;
+  }
+}
+
 function startBackground(d) {
   const rec = chromeRecord(d);
   if (d.kind !== "chrome" || !rec.background || bgWorkers.has(d.id)) return;
   let worker, url;
   try {
-    const src = buildBackgroundWorkerSource(rec);
+    const src = buildBackgroundWorkerSource({ ...rec, startReason: d.justInstalled ? "install" : "startup" });
     url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
-    worker = new Worker(url, rec.background.type === "module" ? { type: "module" } : undefined);
+    worker = new Worker(url);
   } catch (e) { bgWorkers.set(d.id, { status: "error", error: e.message }); return; }
   const entry = { worker, url, status: "running", error: "" };
+  const ctx = { kind: "worker", entry };
+  if (d.justInstalled) { const list = devExts(); const item = list.find(x => x.id === d.id); if (item) { delete item.justInstalled; save("veyra-dev-extensions", list); } }
   worker.onmessage = async ev => {
-    const m = ev.data; if (!m || !m.__veyraRpc) return;
+    const m = ev.data; if (!m) return;
+    if (m.__veyraSendResponse) { pendingReplies.get(m.__veyraSendResponse)?.(m); return; }
+    if (!m.__veyraRpc) return;
     let result, error;
-    try {
-      if (String(m.kind || "").startsWith("storage.")) {
-        const area = String(m.kind).startsWith("storage.sync") ? "sync" : "local";
-        if (m.kind.endsWith(".get")) result = extStoreArea(d.id, area);
-        else if (m.kind.endsWith(".set")) { extSaveArea(d.id, area, { ...extStoreArea(d.id, area), ...(m.payload || {}) }); result = true; }
-        else if (m.kind.endsWith(".remove")) { const store = extStoreArea(d.id, area); for (const k of m.payload || []) delete store[k]; extSaveArea(d.id, area, store); result = true; }
-        else if (m.kind.endsWith(".clear")) { extSaveArea(d.id, area, {}); result = true; }
-        else result = null;
-      } else if (m.kind === "sendMessage") result = await deliverExtMessage(d, m.payload);
-      else if (m.kind === "tabs.query") result = veyraTabsQuery(m.payload);
-      else if (m.kind === "tabs.get") result = veyraTabGet(m.payload);
-      else if (m.kind === "tabs.create") result = veyraTabCreate(m.payload);
-      else if (m.kind === "tabs.sendMessage") result = await veyraTabSendMessage(d, m.payload);
-      else if (m.kind === "scripting.executeScript") result = await veyraExecuteScript(d, m.payload);
-      else if (m.kind === "action.getUserSettings") result = { isOnToolbar: pins().includes(d.id) };
-      else if (m.kind === "action.getBadgeText" || m.kind === "action.setBadgeText") {
-        if (!rec.action) throw new Error("This extension has no declared toolbar action.");
-        if (m.payload?.tabId != null) throw new Error("Veyra supports extension-wide badge text, not per-tab badges.");
-        if (m.kind === "action.getBadgeText") result = entry.badge || "";
-        else {
-          if (bgWorkers.get(d.id) !== entry) return;
-          const text = actionBadge(m.payload?.text);
-          if (text !== entry.badge) {
-            entry.badge = text;
-            for (const badge of document.querySelectorAll("[data-extension-badge]")) {
-              if (badge.dataset.extensionBadge === d.id) badge.textContent = text;
-            }
-          }
-        }
-      }
-      else result = null;
-    } catch (e) { error = e.message; }
+    try { result = await hostRpc(d, ctx, m); } catch (e) { error = e.message; }
     try { worker.postMessage({ __veyraRpcReply: m.__veyraRpc, result, error }); } catch (e) {}
   };
   worker.onerror = e => {
@@ -172,6 +300,128 @@ function startBackground(d) {
   bgWorkers.set(d.id, entry);
   renderPinnedExtensions();
 }
+
+let extPanel = null;
+function closeExtPage() {
+  if (!extPanel) return;
+  extPanel.cleanup();
+  extPanel = null;
+}
+function openExtPage(d, slot) {
+  const rec = chromeRecord(d);
+  const page = rec?.pages?.[slot];
+  if (!page) { toast(`${d?.name || "Extension"} has no ${slot} page`, { kind: "warn" }); return false; }
+  closeExtPage(); closeFloating();
+  const popup = slot === "popup";
+  const wrap = document.createElement("div");
+  wrap.className = "ext-page-host";
+  wrap.style.cssText = popup
+    ? "position:fixed;top:54px;right:12px;z-index:9000;box-shadow:0 12px 40px rgba(0,0,0,.35);border-radius:10px;overflow:hidden;border:1px solid rgba(128,128,128,.35);background:Canvas"
+    : "position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center";
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts allow-forms");
+  frame.setAttribute("referrerpolicy", "no-referrer");
+  frame.title = `${rec.name} ${slot}`;
+  frame.style.cssText = popup ? "border:0;display:block;width:380px;height:240px;background:Canvas" : "border:0;display:block;width:min(920px,94vw);height:86vh;border-radius:10px;background:Canvas";
+  frame.src = new URL("../ext-page/index.html", import.meta.url).href;
+  wrap.appendChild(frame);
+  document.body.appendChild(wrap);
+  const host = { slot, post: m => { try { frame.contentWindow?.postMessage(m, "*"); } catch {} } };
+  if (!pageHosts.has(d.id)) pageHosts.set(d.id, new Set());
+  pageHosts.get(d.id).add(host);
+  const ctx = { kind: "page" };
+  const onMsg = async ev => {
+    if (ev.source !== frame.contentWindow) return;
+    const m = ev.data; if (!m || typeof m !== "object") return;
+    if (m.__veyraPageReady) {
+      host.post({ __veyraPageInit: { html: page.html, css: page.css, scripts: page.scripts, assets: page.assets, path: page.path, shim: buildExtensionShim({ ...rec, id: d.id, resources: { ...(rec.resources || {}), ...(page.assets || {}) }, startReason: "startup" }) } });
+    } else if (m.__veyraPageSize) { if (popup) frame.style.height = `${Math.max(80, Math.min(600, Number(m.__veyraPageSize.h) || 240))}px`; }
+    else if (m.__veyraPageClose) closeExtPage();
+    else if (m.__veyraPageError) addLog("warn", `${rec.name} ${slot}: ${m.__veyraPageError}`);
+    else if (m.__veyraSendResponse) pendingReplies.get(m.__veyraSendResponse)?.(m);
+    else if (m.__veyraRpc) {
+      let result, error;
+      try { result = await hostRpc(d, ctx, m); } catch (e) { error = e.message; }
+      host.post({ __veyraRpcReply: m.__veyraRpc, result, error });
+    }
+  };
+  const onKey = e => { if (e.key === "Escape") closeExtPage(); };
+  const onDown = e => { if (!wrap.contains(e.target) && !e.target.closest?.("[data-run-extension],[data-ext-open]")) closeExtPage(); };
+  window.addEventListener("message", onMsg);
+  document.addEventListener("keydown", onKey);
+  if (popup) setTimeout(() => document.addEventListener("pointerdown", onDown, true), 0);
+  else wrap.addEventListener("pointerdown", e => { if (e.target === wrap) closeExtPage(); });
+  extPanel = { id: d.id, slot, cleanup() {
+    window.removeEventListener("message", onMsg);
+    document.removeEventListener("keydown", onKey);
+    document.removeEventListener("pointerdown", onDown, true);
+    pageHosts.get(d.id)?.delete(host);
+    wrap.remove();
+  } };
+  return true;
+}
+function fireContextMenu(d, itemId) {
+  const t = B.activeTab();
+  const tab = t ? tabInfo(t, B.state.tabs.indexOf(t)) : {};
+  const info = { menuItemId: itemId, pageUrl: t?.view === "page" ? t.url : "", editable: false };
+  postAll(d.id, "contextMenus.onClicked", [info, tab]);
+}
+function runOmnibox(text) {
+  const raw = String(text || "").trim();
+  for (const d of devExts()) {
+    if (d.kind !== "chrome" || !d.enabled) continue;
+    const kw = chromeRecord(d).omnibox?.keyword;
+    if (!kw || !(raw === kw || raw.startsWith(`${kw} `))) continue;
+    if (bgWorkers.get(d.id)?.status !== "running") continue;
+    const rest = raw.slice(kw.length).trim();
+    postAll(d.id, "omnibox.onInputStarted", []);
+    postAll(d.id, "omnibox.onInputChanged", [rest]);
+    postAll(d.id, "omnibox.onInputEntered", [rest, "currentTab"]);
+    return true;
+  }
+  return false;
+}
+function keyMatches(spec, e) {
+  const parts = String(spec || "").split("+").map(x => x.trim()).filter(Boolean);
+  if (!parts.length) return false;
+  const key = parts.pop();
+  const mods = new Set(parts.map(x => x.toLowerCase()));
+  const wantCtrl = mods.has("ctrl") || mods.has("command") || mods.has("macctrl");
+  if (!(wantCtrl || mods.has("alt"))) return false;
+  if ((e.ctrlKey || e.metaKey) !== wantCtrl || e.altKey !== mods.has("alt") || e.shiftKey !== mods.has("shift")) return false;
+  const k = key.length === 1 ? key.toUpperCase() : key;
+  return e.code === `Key${k}` || e.code === `Digit${k}` || e.key.toUpperCase() === k.toUpperCase();
+}
+function onCommandKey(e) {
+  if (e.repeat || !(e.altKey || e.ctrlKey || e.metaKey)) return;
+  for (const d of devExts()) {
+    if (d.kind !== "chrome" || !d.enabled) continue;
+    const cmds = chromeRecord(d).commands || {};
+    for (const [name, c] of Object.entries(cmds)) {
+      if (!c.suggestedKey || !keyMatches(c.suggestedKey, e)) continue;
+      e.preventDefault();
+      if (name === "_execute_action" || name === "_execute_browser_action") runExtension(d.id);
+      else if (bgWorkers.get(d.id)?.status === "running") {
+        const t = B.activeTab();
+        postAll(d.id, "commands.onCommand", [name, t ? tabInfo(t, B.state.tabs.indexOf(t)) : undefined]);
+      }
+      return;
+    }
+  }
+}
+function importServers(list) {
+  if (!Array.isArray(list) || !list.length) return 0;
+  const pool = loadPool();
+  const known = new Set(pool.servers.map(s => s.url));
+  let added = 0;
+  for (const s of list) {
+    if (known.has(s.url)) continue;
+    pool.servers.push({ ...s, id: `ext-${Date.now().toString(36)}-${added}` });
+    known.add(s.url); added++;
+  }
+  if (added) savePool(pool);
+  return added;
+}
 function stopBackground(id) {
   const e = bgWorkers.get(id); if (!e) return;
   try { e.worker.terminate(); } catch {}
@@ -181,7 +431,7 @@ function stopBackground(id) {
 
 function fireActionClick(d) {
   const e = bgWorkers.get(d.id);
-  if (actionAvailability(d, e?.status)) return false;
+  if (actionAvailability({ ...d, pages: chromeRecord(d).pages }, e?.status)) return false;
   const t = B.activeTab();
   const tab = t ? tabInfo(t, B.state.tabs.indexOf(t)) : {};
   if (t?.view !== "page" || !chromeRecord(d).hostPermissions?.some(pattern => matchesUrl([pattern], t.url))) {
@@ -234,6 +484,18 @@ function veyraTabCreate(props) {
   let url = String(p.url || "");
   if (url && !/^https?:/i.test(url)) throw new Error(`Invalid url: "${url.slice(0, 80)}" — Veyra extensions can only open http(s) pages.`);
   const t = B.newTab({ url, background: p.active === false });
+  return tabInfo(t, B.state.tabs.indexOf(t));
+}
+function veyraTabUpdate(payload) {
+  const { tabId, props = {} } = payload || {};
+  const t = tabId == null ? B.activeTab() : B.state.tabs.find(x => x.id === tabId);
+  if (!t) throw new Error(`No tab with id: ${tabId}`);
+  const url = String(props.url || "");
+  if (url) {
+    if (!/^https?:/i.test(url)) throw new Error(`Invalid url: "${url.slice(0, 80)}" — Veyra extensions can only open http(s) pages.`);
+    if (t.id !== B.state.activeId) B.activate?.(t.id);
+    B.go(url);
+  }
   return tabInfo(t, B.state.tabs.indexOf(t));
 }
 async function veyraTabSendMessage(d, payload) {
@@ -298,6 +560,7 @@ async function loadUnpackedFolder(fileList) {
 function installChrome(extension) {
   const list = devExts();
   if (list.some(item => sameChromePackage(item, extension))) return false;
+  extension.justInstalled = true;
   list.unshift(extension);
   const installed = list.slice(0, 50);
   for (const id of bgWorkers.keys()) if (!installed.some(item => item.id === id)) stopBackground(id);
@@ -306,6 +569,8 @@ function installChrome(extension) {
   hooks.scheduleSync?.();
   applyAll();
   if (extension.enabled) startBackground(extension);
+  const added = importServers(extension.servers);
+  if (added) toast(`${extension.name} added ${added} server${added === 1 ? "" : "s"} to the rotation`);
   renderExtensions();
   return true;
 }
@@ -431,13 +696,18 @@ function chromeCardMeta(e) {
   const chips = [...(perm.granted || []).map(p => chip(p, "ok")), ...(perm.unsupported || []).map(p => chip(p)), ...denied.map(p => chip(`${p} (off)`, "warn"))].join("");
   const bgState = backgroundStatusOf(e.id);
   const bg = e.backgroundKind ? chip(`${e.backgroundKind === "service_worker" ? "service worker" : "background"}: ${bgState}`, bgState === "error" ? "warn" : "ok") : chip("no background");
-  return `<div class="ext-tags">${chips}${bg}</div><details class="ext-details"><summary>Compatibility details${e.warnings?.length ? ` (${e.warnings.length})` : ""}</summary>
+  const r = chromeRecord(e);
+  const open = [r.pages?.popup ? ["popup", "Open popup"] : null, r.pages?.options ? ["options", "Options"] : null].filter(Boolean).map(([slot, label]) => `<button type="button" class="btn ghost sm" data-ext-open="${esc(e.id)}" data-ext-slot="${slot}">${label}</button>`).join("");
+  const menus = (ctxMenus.get(e.id) || []).filter(i => i.type === "normal" && i.title && !i.parentId).map(i => `<button type="button" class="btn ghost sm" data-ext-menu="${esc(e.id)}" data-ext-item="${esc(i.id)}">${esc(i.title.replace(/%s/g, "selection"))}</button>`).join("");
+  const cmds = Object.entries(r.commands || {}).filter(([, c]) => c.suggestedKey).map(([n, c]) => `<span class="ext-tag" title="${esc(c.description || n)}">${esc(c.suggestedKey)}</span>`).join("");
+  const extra = (open || menus || cmds) ? `<div class="ext-tags">${open}${menus}${cmds}</div>` : "";
+  return `<div class="ext-tags">${chips}${bg}</div>${extra}<details class="ext-details"><summary>Compatibility details${e.warnings?.length ? ` (${e.warnings.length})` : ""}</summary>
     <p>Requested hosts: ${esc(e.hostPermissions?.join(", ") || "None")}</p>
     ${e.warnings?.length ? `<ul>${e.warnings.map(warning => `<li>${esc(warning)}</li>`).join("")}</ul>` : "<p>No compatibility warnings at import.</p>"}</details>`;
 }
 function extensionIcon(e, action = false) {
   const rec = action && e.kind === "chrome" ? chromeRecord(e) : e;
-  const icons = [action ? rec?.action?.iconData : null, rec?.iconData];
+  const icons = [action && actState.get(e.id)?.icon ? { 16: actState.get(e.id).icon } : null, action ? rec?.action?.iconData : null, rec?.iconData];
   for (const set of icons) {
     for (const value of set ? [set[16], set[32], set[48], set[128], ...Object.values(set)] : []) {
       const url = safeExtensionIcon(value);
@@ -453,7 +723,10 @@ function pinButton(e) {
 function runExtension(id) {
   const extension = devExts().find(item => item.id === id);
   if (!extension) return;
-  const unavailable = actionAvailability(extension, backgroundStatusOf(id));
+  const rec = chromeRecord(extension);
+  const popup = rec.pages?.popup && stateOf(id).popup !== "";
+  if (popup && extension.enabled) { if (extPanel?.id === id && extPanel.slot === "popup") closeExtPage(); else openExtPage(extension, "popup"); return; }
+  const unavailable = actionAvailability({ ...extension, pages: rec.pages }, backgroundStatusOf(id));
   if (unavailable || !fireActionClick(extension)) toast(unavailable || "Extension action could not run", { kind: "warn" });
 }
 function renderPinnedExtensions() {
@@ -464,7 +737,7 @@ function renderPinnedExtensions() {
   toolbar.innerHTML = pins().map(id => {
     const e = list.find(item => item.id === id);
     if (e?.kind !== "chrome" || !e.action) return "";
-    const unavailable = actionAvailability(e, backgroundStatusOf(id));
+    const unavailable = actionAvailability({ ...e, pages: chromeRecord(e).pages }, backgroundStatusOf(id));
     const name = `${e.name}${e.action.defaultTitle && e.action.defaultTitle !== e.name ? `: ${e.action.defaultTitle}` : ""}`;
     const label = `${name}${unavailable ? ` (${unavailable})` : ""}`;
     return `<button type="button" class="icon-btn ext-action" title="${esc(label)}" aria-label="${esc(label)}" data-run-extension="${esc(id)}" ${unavailable ? "disabled" : ""}>${extensionIcon(e, true)}<span class="ext-action-badge" data-extension-badge="${esc(id)}">${esc(bgWorkers.get(id)?.badge || "")}</span></button>`;
@@ -555,6 +828,8 @@ export async function renderExtensions() {
     const navBtn = e.target.closest("[data-ext-view]"); if (navBtn) { if (navBtn.dataset.extView === "store") B.openInternal("extensions", { section: "store" }); else B.openInternal("extensions", { section: "" }); return; }
     const inst = e.target.closest("[data-install-store]"); if (inst) { try { const list = await fetchStore(); const pkg = list.find(x => x.id === inst.dataset.installStore); if (!pkg) throw new Error("Extension is no longer published."); const checked = await api("/api/extensions/verify", { method: "POST", json: { ...pkg } }); if (!checked?.safe) throw new Error(checked?.reason || "Extension package failed security validation."); installExtension(pkg); } catch (err) { toast(err.message, { kind: "err", ms: 6000 }); } return; }
     if (e.target.closest("[data-ext-refresh]")) { await fetchStore(true).catch(() => {}); renderExtensions(); return; }
+    const ob = e.target.closest("[data-ext-open]"); if (ob) { const d = devExts().find(x => x.id === ob.dataset.extOpen); if (d) openExtPage(d, ob.dataset.extSlot); return; }
+    const cm = e.target.closest("[data-ext-menu]"); if (cm) { const d = devExts().find(x => x.id === cm.dataset.extMenu); if (d) fireContextMenu(d, cm.dataset.extItem); return; }
     const r = e.target.closest("[data-run]"); if (r) { runAction(r.dataset.run, r); return; }
     const rm = e.target.closest("[data-remove]"); if (rm) { const old = devExts().find(x => x.id === rm.dataset.remove); const list = devExts().filter(x => x.id !== rm.dataset.remove); save("veyra-dev-extensions", list); hooks.scheduleSync?.(); if (old?.kind === "chrome") { stopBackground(old.id); savePins(pins().filter(id => id !== old.id)); const all = extStorageAll(); delete all[old.id]; save(EXT_STORAGE_KEY, all); hooks.scheduleSync?.(); } B.state.tabs.forEach(t => t.view === "page" && dtCall(t, old?.script || old?.kind === "chrome" ? "ext.script" : "ext.css", { key: rm.dataset.remove, ...(old?.script || old?.kind === "chrome" ? { script: "" } : { css: "" }) }).catch(() => {})); renderExtensions(); return; }
     const ed = e.target.closest("[data-edit]"); if (ed) { const list = devExts(); const d = list.find(x => x.id === ed.dataset.edit); const { promptDialog } = await import("./core.js"); const res = await promptDialog({ title: `Edit ${d.name}`, fields: [{ name: d.script ? "script" : "css", label: d.script ? "Userscript" : "CSS", type: "textarea", value: d.script || d.css || "" }, { name: "matches", label: "Sites (comma separated, blank for all)", value: (d.matches || []).join(", ") }] }); if (!res) return; try { if (d.script) { const v = normalizeUserscript(res.script); Object.assign(d, v, { id: d.id, enabled: d.enabled }); } else { const v = normalizePackage({ ...d, css: res.css, matches: res.matches.split(",").map(x => x.trim()).filter(Boolean) }, d.source || "local"); Object.assign(d, v); } save("veyra-dev-extensions", list); hooks.scheduleSync?.(); applyAll(); renderExtensions(); toast("Extension updated"); } catch (err) { toast(err.message, { kind: "err" }); } }
@@ -626,6 +901,8 @@ export function initExtensions(b) {
     const button = event.target.closest("[data-run-extension]");
     if (button) { closeFloating(); runExtension(button.dataset.runExtension); }
   });
+  hooks.extOmnibox = runOmnibox;
+  document.addEventListener("keydown", onCommandKey);
   $("extDevMode").onchange = e => { settings.extensionDeveloperMode = e.target.checked; saveSettings(); renderExtensions(); };
   $("loadExtensionBtn").onclick = () => $("extensionFile").click();
   $("extensionFile").onchange = e => { const f = e.target.files?.[0]; if (f) loadManifestFile(f); e.target.value = ""; };
