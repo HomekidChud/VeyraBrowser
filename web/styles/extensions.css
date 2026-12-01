@@ -1,0 +1,110 @@
+/* Veyra extensions UI — custom component styles built on the app theme tokens. */
+.ext-nav{display:flex;align-items:center;flex-wrap:wrap;gap:12px 18px;margin:0 0 18px}
+.ext-seg{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line)}
+.ext-seg button{height:30px;padding:0 18px;border:0;border-radius:999px;background:transparent;color:var(--text-2);font:650 .88rem var(--font-ui);cursor:pointer;transition:background var(--t),color var(--t)}
+.ext-seg button:hover{color:var(--text)}
+.ext-seg button.active{background:var(--accent);color:var(--accent-ink)}
+.ext-seg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ext-note{color:var(--muted);font-size:.84rem}
+.ext-nav .ext-note{margin-left:auto}
+
+.ext-dev{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 18px;padding:12px 14px;border:1px dashed var(--line-2);border-radius:var(--r-lg);background:var(--surface)}
+.ext-dev .spacer{flex:1}
+
+#extensionsGrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));align-items:start}
+#extensionsGrid>.ext-nav,#extensionsGrid>.ext-store-header,#extensionsGrid>.ext-store-layout,#extensionsGrid>.empty{grid-column:1/-1}
+#extensionsGrid>.ext-nav{margin:0}
+
+.ext-card{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);transition:border-color var(--t),box-shadow var(--t),transform var(--t)}
+.ext-card:hover{border-color:var(--line-2)}
+.ext-card.on{border-color:color-mix(in oklab,var(--accent) 38%,var(--line))}
+.ext-card.installed{border-color:color-mix(in oklab,var(--ok) 40%,var(--line))}
+.ext-head,.ext-top{display:flex;align-items:flex-start;gap:12px}
+.ext-id{flex:1;min-width:0}
+.ext-id h3,.ext-top h3{margin:0;font:700 1rem/1.3 var(--font-ui);display:flex;align-items:center;flex-wrap:wrap;gap:6px;overflow-wrap:anywhere}
+.ext-top h3{display:block}
+.ext-top>div:last-child{min-width:0}
+.ext-top p{margin:3px 0 0;color:var(--text-2);font-size:.86rem;line-height:1.45}
+.ext-sub{margin:2px 0 0;color:var(--muted);font-size:.8rem}
+.ext-desc{margin:0;color:var(--text-2);font-size:.88rem;line-height:1.5;overflow-wrap:anywhere}
+.ext-scope{display:flex;gap:6px;margin:0;color:var(--muted);font-size:.8rem;min-width:0}
+.ext-scope span{flex:none;font-weight:650;color:var(--text-2)}
+.ext-zoom{gap:6px}
+.ext-zoom b{color:var(--accent)}
+.ext-head .switch{margin-top:2px}
+
+.ext-ico{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;background:var(--accent-soft);color:var(--accent);overflow:hidden}
+.ext-ico svg{width:20px;height:20px}
+.ext-ico img,.ext-action img{width:100%;height:100%;object-fit:contain;display:block}
+.ext-ico.featured-ic{background:var(--accent);color:var(--accent-ink)}
+
+.ext-tags,.ext-actions{display:flex;flex-wrap:wrap;gap:6px}
+.ext-tag{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2);color:var(--text-2);font:600 .72rem var(--font-ui);white-space:nowrap}
+.ext-tag.ok{color:var(--ok);border-color:color-mix(in oklab,var(--ok) 40%,var(--line));background:color-mix(in oklab,var(--ok) 10%,transparent)}
+.ext-tag.warn{color:#e5484d;border-color:color-mix(in oklab,#e5484d 40%,var(--line));background:color-mix(in oklab,#e5484d 10%,transparent)}
+.ext-actions .btn{height:28px;font-size:.8rem}
+.ext-details{border-top:1px solid var(--line);padding-top:10px;font-size:.84rem;color:var(--text-2)}
+.ext-details>summary{cursor:pointer;font-weight:650;color:var(--text);list-style:none}
+.ext-details>summary::-webkit-details-marker{display:none}
+.ext-details>summary::before{content:"›";display:inline-block;width:14px;transition:transform var(--t)}
+.ext-details[open]>summary::before{transform:rotate(90deg)}
+.ext-details ul{margin:8px 0 0;padding-left:18px;display:grid;gap:4px}
+.ext-details code{font-family:var(--font-mono);font-size:.92em}
+.ext-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
+.ext-foot .spacer{flex:1}
+.ext-foot .btn.danger,.btn.danger{color:#e5484d}
+.ext-foot .btn.danger:hover{background:color-mix(in oklab,#e5484d 12%,transparent)}
+.ext-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ext-rating{color:#f5a524;letter-spacing:1px;font-size:.84rem}
+
+/* Store */
+.ext-store-header{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:14px}
+.ext-store-title h2{margin:0 0 4px;font:800 1.45rem/1.15 var(--font-display);letter-spacing:-.01em}
+.ext-store-title p{margin:0;color:var(--text-2);font-size:.88rem}
+.ext-search{width:min(100%,320px);height:38px;border-radius:999px;padding:0 16px}
+.ext-store-layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;align-items:start}
+.ext-store-sidebar{position:sticky;top:12px;display:grid;gap:2px}
+.ext-store-sidebar h4{margin:0 0 6px 10px;color:var(--muted);font:700 .72rem var(--font-ui);letter-spacing:.08em;text-transform:uppercase}
+.ext-cat-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;height:34px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--text-2);font:600 .88rem var(--font-ui);text-align:left;cursor:pointer}
+.ext-cat-btn:hover{background:var(--surface-2);color:var(--text)}
+.ext-cat-btn.active{background:var(--accent-soft);color:var(--accent)}
+.ext-cat-btn .count{font-size:.76rem;opacity:.75}
+.ext-store-main{display:grid;gap:22px;min-width:0}
+.ext-featured h3{margin:0 0 10px;font:700 .8rem var(--font-ui);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.ext-featured-grid,.ext-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))}
+.ext-card.featured{background:linear-gradient(160deg,var(--accent-soft),var(--surface) 70%);border-color:color-mix(in oklab,var(--accent) 30%,var(--line))}
+
+/* Toolbar */
+.ext-action{position:relative}
+.ext-action .ext-ico,.ext-action>svg{width:20px;height:20px}
+.ext-action-badge,.ext-menu-badge{min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font:700 .64rem/16px var(--font-ui);text-align:center}
+.ext-action-badge{position:absolute;right:-2px;bottom:-2px}
+.ext-action-badge:empty,.ext-menu-badge:empty{display:none}
+
+/* Puzzle popover */
+.ext-puzzle-list{display:grid;gap:4px;margin:8px 0;max-height:min(52vh,360px);overflow:auto}
+.ext-pop-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:10px}
+.ext-pop-row:hover{background:var(--surface-2)}
+.ext-pop-row .ext-ico{width:30px;height:30px;border-radius:8px}
+.ext-pop-row .ext-ico svg{width:16px;height:16px}
+.ext-pop-row .n{flex:1;min-width:0;display:grid}
+.ext-pop-row .n b{font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ext-pop-row .n small{color:var(--muted);font-size:.74rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ext-menu-links{display:grid;gap:6px;padding-top:8px;border-top:1px solid var(--line)}
+
+/* Extension popup / options pages */
+.ext-page-host{position:fixed;z-index:9000}
+.ext-page-host.is-popup{top:54px;right:12px;overflow:hidden;border:1px solid var(--line-2);border-radius:14px;background:var(--surface);box-shadow:0 18px 50px rgba(0,0,0,.4)}
+.ext-page-host.is-popup .ext-page-frame{width:380px;height:240px;max-width:calc(100vw - 24px)}
+.ext-page-host.is-options{inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,8,12,.62);backdrop-filter:blur(3px)}
+.ext-page-host.is-options .ext-page-frame{width:min(920px,94vw);height:86vh;border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.5)}
+.ext-page-frame{display:block;border:0;background:Canvas}
+
+@media(max-width:760px){
+  .ext-store-layout{grid-template-columns:1fr}
+  .ext-store-sidebar{position:static;display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+  .ext-store-sidebar h4{display:none}
+  .ext-cat-btn{flex:none;border:1px solid var(--line);border-radius:999px}
+  .ext-nav .ext-note{margin-left:0;flex-basis:100%}
+}
+@media(prefers-reduced-motion:reduce){.ext-card,.ext-seg button{transition:none}}

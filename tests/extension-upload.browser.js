@@ -31,6 +31,20 @@ const fr = pg.frames().find(f=>f.url().includes("ext-page"));
 assert.ok(fr,"popup frame opened");assert.match(await fr.evaluate(()=>document.body.innerText),/Open in Veyra/);
 console.log("popup frame:", !!fr, fr ? (await fr.evaluate(()=>document.body.innerText)).slice(0,100).replace(/\n/g," | ") : "");
 console.log(errs.filter(e=>!e.includes("sandboxed")).slice(0,5));
+if (process.env.SHOTS) {
+  const shot = async (name, vp) => { if (vp) await pg.setViewportSize(vp); await pg.waitForTimeout(500); await pg.screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };
+  await pg.setViewportSize({ width: 1280, height: 800 });
+  await shot("popup-open-dark");
+  await pg.keyboard.press("Escape"); await pg.evaluate(()=>document.querySelector(".ext-page-host")?.remove());
+  await pg.locator("#extBtn").click().catch(()=>{}); await shot("puzzle-dark");
+  await pg.locator("[data-go='/extensions']").click().catch(()=>{}); await pg.waitForTimeout(800);
+  await shot("installed-dark");
+  await pg.locator("[data-ext-view=store]").click().catch(()=>{}); await pg.waitForTimeout(1200); await shot("store-dark");
+  await pg.locator("[data-ext-view=installed]").click().catch(()=>{});
+  await shot("installed-mobile", { width: 390, height: 800 });
+  await pg.evaluate(()=>document.documentElement.setAttribute("data-theme","light"));
+  await shot("installed-light", { width: 1280, height: 800 });
+}
 await b.close(); srv.close();
 
 console.log("Extension folder upload: PASS");

@@ -1,8 +1,8 @@
 import { $, esc, hostOf, uid, load, save, settings, saveSettings, hooks, toast, openFloating, closeFloating, api, addLog, copyText, INCOGNITO } from "./core.js?v=8.36.1-resilience";
 import { dtCall, isRemote } from "./bridge.js?v=8.36.0-workbench";
-import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS } from "./extension-manifest.js?v=8.46.0-ext-pages";
-import { loadPool, savePool } from "./server-pool.js?v=8.46.0-ext-pages";
-import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "./extension-actions.js?v=8.46.0-ext-pages";
+import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS } from "./extension-manifest.js?v=8.47.0-ext-ui";
+import { loadPool, savePool } from "./server-pool.js?v=8.47.0-ext-ui";
+import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "./extension-actions.js?v=8.47.0-ext-ui";
 
 let B;
 const BUILTIN = [];
@@ -314,15 +314,12 @@ function openExtPage(d, slot) {
   closeExtPage(); closeFloating();
   const popup = slot === "popup";
   const wrap = document.createElement("div");
-  wrap.className = "ext-page-host";
-  wrap.style.cssText = popup
-    ? "position:fixed;top:54px;right:12px;z-index:9000;box-shadow:0 12px 40px rgba(0,0,0,.35);border-radius:10px;overflow:hidden;border:1px solid rgba(128,128,128,.35);background:Canvas"
-    : "position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center";
+  wrap.className = `ext-page-host ${popup ? "is-popup" : "is-options"}`;
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts allow-forms");
   frame.setAttribute("referrerpolicy", "no-referrer");
   frame.title = `${rec.name} ${slot}`;
-  frame.style.cssText = popup ? "border:0;display:block;width:380px;height:240px;background:Canvas" : "border:0;display:block;width:min(920px,94vw);height:86vh;border-radius:10px;background:Canvas";
+  frame.className = "ext-page-frame";
   frame.src = new URL("../ext-page/index.html", import.meta.url).href;
   wrap.appendChild(frame);
   document.body.appendChild(wrap);
@@ -692,15 +689,15 @@ hooks.renderSidePanel = renderSidePanel;
 function chromeCardMeta(e) {
   const perm = e.permissions || {};
   const denied = perm.denied || [];
-  const chip = (label, kind) => `<span class="ext-tag" ${kind === "ok" ? `style="color:var(--ok)"` : kind === "warn" ? `style="color:#e5484d"` : ""}>${esc(label)}</span>`;
+  const chip = (label, kind) => `<span class="ext-tag ${kind || ""}">${esc(label)}</span>`;
   const chips = [...(perm.granted || []).map(p => chip(p, "ok")), ...(perm.unsupported || []).map(p => chip(p)), ...denied.map(p => chip(`${p} (off)`, "warn"))].join("");
   const bgState = backgroundStatusOf(e.id);
   const bg = e.backgroundKind ? chip(`${e.backgroundKind === "service_worker" ? "service worker" : "background"}: ${bgState}`, bgState === "error" ? "warn" : "ok") : chip("no background");
   const r = chromeRecord(e);
-  const open = [r.pages?.popup ? ["popup", "Open popup"] : null, r.pages?.options ? ["options", "Options"] : null].filter(Boolean).map(([slot, label]) => `<button type="button" class="btn ghost sm" data-ext-open="${esc(e.id)}" data-ext-slot="${slot}">${label}</button>`).join("");
+  const open = [r.pages?.popup ? ["popup", "Open popup"] : null, r.pages?.options ? ["options", "Options"] : null].filter(Boolean).map(([slot, label]) => `<button type="button" class="btn sm" data-ext-open="${esc(e.id)}" data-ext-slot="${slot}">${label}</button>`).join("");
   const menus = (ctxMenus.get(e.id) || []).filter(i => i.type === "normal" && i.title && !i.parentId).map(i => `<button type="button" class="btn ghost sm" data-ext-menu="${esc(e.id)}" data-ext-item="${esc(i.id)}">${esc(i.title.replace(/%s/g, "selection"))}</button>`).join("");
   const cmds = Object.entries(r.commands || {}).filter(([, c]) => c.suggestedKey).map(([n, c]) => `<span class="ext-tag" title="${esc(c.description || n)}">${esc(c.suggestedKey)}</span>`).join("");
-  const extra = (open || menus || cmds) ? `<div class="ext-tags">${open}${menus}${cmds}</div>` : "";
+  const extra = (open || menus || cmds) ? `<div class="ext-actions">${open}${menus}${cmds}</div>` : "";
   return `<div class="ext-tags">${chips}${bg}</div>${extra}<details class="ext-details"><summary>Compatibility details${e.warnings?.length ? ` (${e.warnings.length})` : ""}</summary>
     <p>Requested hosts: ${esc(e.hostPermissions?.join(", ") || "None")}</p>
     ${e.warnings?.length ? `<ul>${e.warnings.map(warning => `<li>${esc(warning)}</li>`).join("")}</ul>` : "<p>No compatibility warnings at import.</p>"}</details>`;
@@ -757,19 +754,31 @@ function togglePin(id) {
 }
 function card(e, on, dev = false) {
   const siteScope = e.kind === "chrome" && !chromeRecord(e).contentScripts?.length ? "no page scripts" : e.matches?.join(", ") || "all sites";
-  return `<article class="ext-card ${on ? "on" : ""}" data-ext="${esc(e.id)}"><div class="ext-top"><span class="ext-ico">${extensionIcon(e)}</span><div><h3>${esc(e.name)}${e.kind === "chrome" && e.permissions?.denied?.length ? ` <span class="ext-tag" style="color:#e5484d">${e.permissions.denied.length} disabled</span>` : ""}</h3><p>${esc(e.desc || e.description || "")}</p></div></div>
-    ${e.zoom ? `<label class="field" style="margin:0"><span>Zoom for new pages: <b id="zoomVal">${Math.round((settings.zoomDefault || 1) * 100)}%</b></span><input type="range" min="50" max="200" step="10" value="${Math.round((settings.zoomDefault || 1) * 100)}" id="zoomRange"></label>` : ""}
-    ${dev ? `<p class="muted small mono" style="margin:0">${esc(e.version)} · ${e.kind === "chrome" ? `Chrome MV${e.manifestVersion}${e.source === "unpacked-folder" ? " · unpacked folder" : ""}` : e.script ? "userscript" : "CSS"} · ${esc(siteScope)}</p>` : ""}
+  const kind = e.kind === "chrome" ? `Chrome MV${e.manifestVersion}${e.source === "unpacked-folder" ? " · unpacked" : ""}` : e.script ? "Userscript" : "CSS";
+  const denied = e.kind === "chrome" && e.permissions?.denied?.length ? `<span class="ext-tag warn">${e.permissions.denied.length} disabled</span>` : "";
+  const hint = e.server ? "Runs on the server and in the page" : e.chrome ? "Changes Veyra's interface" : "Runs in the page";
+  const buttons = dev
+    ? `${e.kind === "chrome" ? "" : `<button class="btn ghost sm" data-edit="${esc(e.id)}">Edit ${e.script ? "script" : "CSS"}</button>`}<button class="btn ghost sm danger" data-remove="${esc(e.id)}">Remove</button>`
+    : e.action && on ? `<button class="btn ghost sm" data-run="${esc(e.action)}">${e.action === "reader" ? "Open reader" : e.action === "stats" ? "Show stats" : "Open notes"}</button>` : `<span class="ext-note">${hint}</span>`;
+  return `<article class="ext-card ${on ? "on" : ""}" data-ext="${esc(e.id)}">
+    <header class="ext-head">
+      <span class="ext-ico">${extensionIcon(e)}</span>
+      <div class="ext-id"><h3>${esc(e.name)} ${denied}</h3>${dev ? `<p class="ext-sub">${esc(e.version)} · ${esc(kind)}</p>` : ""}</div>
+      <input type="checkbox" class="switch" data-toggle="${esc(e.id)}" ${dev ? "data-dev" : ""} ${on ? "checked" : ""} aria-label="Enable ${esc(e.name)}">
+    </header>
+    <p class="ext-desc">${esc(e.desc || e.description || "")}</p>
+    ${e.zoom ? `<label class="field ext-zoom"><span>Zoom for new pages <b id="zoomVal">${Math.round((settings.zoomDefault || 1) * 100)}%</b></span><input type="range" min="50" max="200" step="10" value="${Math.round((settings.zoomDefault || 1) * 100)}" id="zoomRange"></label>` : ""}
+    ${dev ? `<p class="ext-scope" title="${esc(siteScope)}"><span>Runs on</span> ${esc(siteScope)}</p>` : ""}
     ${dev && e.kind === "chrome" ? chromeCardMeta(e) : ""}
-    <div class="ext-foot">${dev ? `${e.kind === "chrome" ? "" : `<button class="btn ghost sm" data-edit="${esc(e.id)}">Edit ${e.script ? "script" : "CSS"}</button>`}<button class="btn ghost sm" data-remove="${esc(e.id)}">Remove</button>` : e.action && on ? `<button class="btn ghost sm" data-run="${esc(e.action)}">${e.action === "reader" ? "Open reader" : e.action === "stats" ? "Show stats" : "Open notes"}</button>` : `<span class="muted small">${e.server ? "Runs on the server + page" : e.chrome ? "Changes Veyra's interface" : "Runs in the page"}</span>`}
-      ${e.kind === "chrome" && e.action ? pinButton(e) : ""}<span class="spacer"></span><input type="checkbox" class="switch" data-toggle="${esc(e.id)}" ${dev ? "data-dev" : ""} ${on ? "checked" : ""} aria-label="Enable ${esc(e.name)}"></div></article>`;
+    <footer class="ext-foot">${buttons}${e.kind === "chrome" && e.action ? pinButton(e) : ""}</footer>
+  </article>`;
 }
 export async function renderExtensions() {
   const grid = $("extensionsGrid"); if (!grid) return;
   renderPinnedExtensions();
   $("extDevMode").checked = !!settings.extensionDeveloperMode; $("extDevBar").classList.toggle("hidden", !!B?.activeTab?.()?.section && B.activeTab().section === "store" ? true : !settings.extensionDeveloperMode);
   const storeOpen = B?.activeTab?.()?.section === "store";
-  const nav = `<div class="ext-dev" style="border-style:solid"><button class="btn ${storeOpen ? "ghost" : ""}" data-ext-view="installed">Installed</button><button class="btn ${storeOpen ? "" : "ghost"}" data-ext-view="store">Store</button><span class="muted small" style="margin-left:auto">Published packages are CSS-only and sandboxed.</span></div>`;
+  const nav = `<div class="ext-nav"><div class="ext-seg" role="group" aria-label="Extension views"><button type="button" class="${storeOpen ? "" : "active"}" aria-pressed="${!storeOpen}" data-ext-view="installed">Installed</button><button type="button" class="${storeOpen ? "active" : ""}" aria-pressed="${storeOpen}" data-ext-view="store">Store</button></div><span class="ext-note">Published packages are CSS-only and sandboxed.</span></div>`;
   if (storeOpen) {
     grid.innerHTML = nav + `<div class="empty"><b>Loading Veyra Extension Store…</b><span>Only verified, script-free CSS packages can be installed.</span></div>`;
     try {
@@ -783,7 +792,7 @@ export async function renderExtensions() {
       grid.innerHTML = nav + `
         <div class="ext-store-header">
           <div class="ext-store-title"><h2>Veyra Extension Store</h2><p>${list.length} verified CSS-only extensions · sandboxed and script-free</p></div>
-          <input class="input" id="extSearch" placeholder="Search extensions…" style="max-width:300px">
+          <input class="input ext-search" id="extSearch" type="search" placeholder="Search extensions…" aria-label="Search extensions">
         </div>
         <div class="ext-store-layout">
           <div class="ext-store-sidebar">

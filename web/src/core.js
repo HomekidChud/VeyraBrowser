@@ -1,6 +1,6 @@
 import { toast, clearNotifications } from "./notifications.js?v=2";
 import { APPEARANCE, STUDIO_LOCAL_KEYS } from "./studio-model.js?v=3";
-import { canAttemptFailover, findAlternativeApi } from "./api-endpoints.js?v=8.46.0-ext-pages";
+import { canAttemptFailover, findAlternativeApi } from "./api-endpoints.js?v=8.47.0-ext-ui";
 export { toast, clearNotifications };
 
 export function bootParam(name) {
