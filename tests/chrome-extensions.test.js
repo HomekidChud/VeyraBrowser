@@ -289,6 +289,8 @@ const mv3Files = {
     { path: "two/manifest.json", text: "{}" }
   ]), /more than one manifest\.json/);
   assert.throws(() => readExtensionFolder([{ path: "manifest.json", text: "{oops" }]), /not valid JSON/);
+  const savedLimits = { ...FOLDER_LIMITS };
+  Object.assign(FOLDER_LIMITS, { maxFileKb: 64, maxFiles: 200 });
   assert.throws(() => readExtensionFolder([
     { path: "manifest.json", text: JSON.stringify({ manifest_version: 3, name: "Big" }) },
     { path: "huge.js", text: "x".repeat(FOLDER_LIMITS.maxFileKb * 1024 + 1) }
@@ -296,6 +298,7 @@ const mv3Files = {
   const tooMany = [{ path: "manifest.json", text: JSON.stringify({ manifest_version: 3, name: "Crowd" }) }];
   for (let i = 0; i < FOLDER_LIMITS.maxFiles; i++) tooMany.push({ path: `f${i}.js`, text: "x" });
   assert.throws(() => readExtensionFolder(tooMany), /Too many files/);
+  Object.assign(FOLDER_LIMITS, savedLimits);
   assert.equal(isBinaryPath("icons/a.png"), true);
   assert.equal(isBinaryPath("cs.js"), false);
 }
@@ -410,7 +413,7 @@ const mv3Files = {
 console.log("Chrome extension tests passed: MV3 + MV2 parsing, permission allow/deny with warnings, missing-file errors, chrome.* shims, run_at gating, match patterns, unpacked folders, _locales i18n, web-accessible resources, tabs/scripting/action RPC.");
 
 // Large-extension support: raised limits and i18n placeholders (Tampermonkey-class packages).
-assert.ok(FOLDER_LIMITS.maxFiles >= 3000 && FOLDER_LIMITS.maxTotalKb >= 49152, "folder limits fit large extensions");
+assert.ok(FOLDER_LIMITS.maxFiles >= 50000 && FOLDER_LIMITS.maxTotalKb >= 4 * 1024 * 1024, "folder limits fit large extensions");
 {
   const files = { "_locales/en/messages.json": JSON.stringify({ by_name: { message: "by $name$ v$VERSION$", placeholders: { name: { content: "$1" }, version: { content: "$2" } } } }) };
   const ext = parseChromeManifest({ manifest_version: 3, name: "P", version: "1", default_locale: "en", action: {} }, files);

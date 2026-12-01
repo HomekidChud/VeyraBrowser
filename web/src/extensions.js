@@ -273,6 +273,13 @@ const registeredCalls = (d, rec, t) => {
 };
 
 async function userScriptMessage(tab, data) {
+  // The page runs inside the Veyra proxy frame, so report the real address and top-frame state to the extension.
+  if (data && data.message && typeof data.message === "object" && !Array.isArray(data.message)) {
+    const m = data.message;
+    if (typeof m.url === "string" && /[?&]__veyra_url=/.test(m.url)) m.url = tab.url;
+    if ("topframe" in m) m.topframe = true;
+    data = { ...data, url: tab.url };
+  }
   const d = devExts().find(x => x.id === data?.ext && x.kind === "chrome");
   if (!d || !d.enabled) return;
   const entry = bgWorkers.get(d.id);
