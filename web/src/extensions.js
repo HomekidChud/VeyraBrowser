@@ -2,7 +2,7 @@ import { $, esc, hostOf, uid, load, save, settings, saveSettings, hooks, toast, 
 import { dtCall, isRemote, onBridgeEvent } from "./bridge.js?v=8.36.0-workbench";
 import { hydrateRecords, toStorable, pruneFiles, loadAllFiles } from "./extension-store.js";
 import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, buildUserScriptSource, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS } from "./extension-manifest.js?v=8.48.0-ext-panel";
-import { loadPool, savePool } from "./server-pool.js?v=8.48.1-main-fixes";
+import { loadPool, savePool } from "./server-pool.js?v=8.48.2-challenge";
 import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "./extension-actions.js?v=8.48.0-ext-panel";
 
 let B;

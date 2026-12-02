@@ -20,7 +20,7 @@
     if (saved.fontScale) document.documentElement.style.setProperty("--ui-scale", saved.fontScale);
   } catch {}
   const stylesheet = document.createElement("link");
-  stylesheet.rel = "stylesheet"; stylesheet.href = `${base}styles/style.css?v=8.36.0-workbench`; document.head.appendChild(stylesheet);
+  stylesheet.rel = "stylesheet"; stylesheet.href = `${base}styles/style.css?v=8.48.2-challenge`; document.head.appendChild(stylesheet);
   const extStyle = document.createElement("link");
   extStyle.rel = "stylesheet"; extStyle.href = `${base}styles/extensions.css?v=8.48.0-ext-panel`; document.head.appendChild(extStyle);
   const studioStyle = document.createElement("link");
@@ -46,14 +46,14 @@
     gateScript.onload = async () => {
       const unlocked = await (window.veyraGateCheck ? window.veyraGateCheck() : Promise.resolve(true));
       if (!unlocked) return;
-      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.48.1-main-fixes`; document.body.appendChild(app);
+      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.48.2-challenge`; document.body.appendChild(app);
       if (location.protocol === "https:" && "serviceWorker" in navigator) {
         const privateWindow = new URLSearchParams(location.search).get("incognito") === "1";
         if (!privateWindow) navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {});
       }
     };
     gateScript.onerror = () => {
-      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.48.1-main-fixes`; document.body.appendChild(app);
+      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.48.2-challenge`; document.body.appendChild(app);
     };
     document.head.appendChild(gateScript);
   };
@@ -61,7 +61,7 @@
   // The static shell is deliberately hosted independently of the API. Probe
   // the configured primary/backup origins before the gate and app start, so a
   // suspended or crashed primary does not leave every browser pointed at it.
-  const endpointModule = `${base}src/api-endpoints.js?v=8.48.1-main-fixes`;
+  const endpointModule = `${base}src/api-endpoints.js?v=8.48.2-challenge`;
   const showApiUnavailable = () => {
     document.title = "Veyra — switching servers";
     document.documentElement.dataset.theme = document.documentElement.dataset.theme || "dark";

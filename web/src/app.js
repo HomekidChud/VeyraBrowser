@@ -6,7 +6,7 @@ import {
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
-import { initUI } from "./ui.js?v=8.48.1-main-fixes";
+import { initUI } from "./ui.js?v=8.48.2-challenge";
 import { initDevtools } from "./devtools.js?v=8.44.10-diagnostics";
 import { maybeOfferRenew } from "./renew.js?v=8.36.0-workbench";
 import { accountDestination, GOOGLE_SIGN_IN, withGitHubSignupBookmark } from "./account-navigation.js?v=2";
@@ -31,7 +31,7 @@ let adminModulePromise = null;
 let adminModuleRetries = 0;
 function ensureAdminModule() {
 
-  const url = "./admin.js?v=8.48.1-main-fixes";
+  const url = "./admin.js?v=8.48.2-challenge";
   adminModulePromise ||= import(adminModuleRetries ? `${url}&retry=${adminModuleRetries}` : url).catch(error => {
     adminModulePromise = null;
     adminModuleRetries++;
@@ -995,7 +995,85 @@ export function updateIdentity() {
     }
   }
   $("statusRight").textContent = `${state.vpn.connected ? `VPN · ${state.vpn.profile?.name || "connected"} · ` : ""}${auth.user ? auth.user.email : "Guest"} · v${VERSION}`;
+  renderChallengeNotice();
   hooks.renderBookmarksBar?.();
+}
+
+// Security checks (Cloudflare Turnstile and similar) are drawn by the site
+// inside the proxied frame. The server runtime reports them, and this notice
+// explains what is happening and offers a real-browser handoff when the check
+// cannot finish inside the proxy.
+function activeChallengeNotice() {
+  const t = activeTab();
+  const notice = state.challengeNotice;
+  if (!t || !notice || notice.tabId !== t.id) return null;
+  if (t.view !== "page" || t.localPage) return null;
+  return notice;
+}
+function dismissChallengeNotice(tabId) {
+  const notice = state.challengeNotice;
+  if (!notice || (tabId && notice.tabId !== tabId)) return;
+  state.challengeNotice = null;
+  renderChallengeNotice();
+}
+function challengeNoticeCopy(notice) {
+  const host = hostOf(notice.url);
+  if (notice.kind === "turnstile" && notice.stalled && notice.widgetMissing) {
+    return {
+      title: "This check needs the real browser",
+      body: `The human check on ${host} did not load inside Veyra's fast proxy. Open the site in a new tab and the check will appear there.`
+    };
+  }
+  if (notice.kind === "turnstile") {
+    return {
+      title: "Confirm you are human to continue",
+      body: `The check below is interactive. Tick it in the page to carry on. If the widget stays blank, open ${host} in a new tab.`
+    };
+  }
+  if (notice.stalled) {
+    return {
+      title: "This security check has not finished",
+      body: `${host} is still verifying this device. Veyra's fast proxy may not be able to complete it, so open the site in a new tab to continue there.`
+    };
+  }
+  return {
+    title: "This site is running a security check",
+    body: `Veyra is waiting on ${host} to finish verifying this session. This usually takes a few seconds.`
+  };
+}
+function renderChallengeNotice() {
+  const wrap = $("frameWrap"); if (!wrap) return;
+  const notice = activeChallengeNotice();
+  let el = $("challengeNotice");
+  if (!notice) { el?.classList.add("hidden"); return; }
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "challengeNotice";
+    el.className = "challenge-notice";
+    el.setAttribute("role", "status");
+    el.innerHTML = `<svg class="challenge-notice-icon"><use href="#i-shield"/></svg>`
+      + `<div class="challenge-notice-copy"><strong id="challengeNoticeTitle"></strong><span id="challengeNoticeText"></span></div>`
+      + `<div class="challenge-notice-actions"><button type="button" class="btn sm" id="challengeNoticeOpen">Open in new tab</button>`
+      + `<button type="button" class="btn sm ghost" id="challengeNoticeRetry">Retry</button>`
+      + `<button type="button" class="icon-btn sm" id="challengeNoticeClose" aria-label="Dismiss security check notice"><svg><use href="#i-x"/></svg></button></div>`;
+    wrap.appendChild(el);
+    $("challengeNoticeOpen").onclick = () => {
+      const current = activeChallengeNotice(); if (!current) return;
+      window.open(current.url, "_blank", "noopener");
+      addLog("info", `Opened directly: ${hostOf(current.url)}`);
+    };
+    $("challengeNoticeRetry").onclick = () => {
+      const current = activeChallengeNotice(); if (!current) return;
+      const tab = state.tabs.find(x => x.id === current.tabId); if (!tab) return;
+      dismissChallengeNotice(tab.id);
+      void loadInTab(tab, current.url, { trackHistory: false });
+    };
+    $("challengeNoticeClose").onclick = () => dismissChallengeNotice();
+  }
+  const copy = challengeNoticeCopy(notice);
+  $("challengeNoticeTitle").textContent = copy.title;
+  $("challengeNoticeText").textContent = copy.body;
+  el.classList.remove("hidden");
 }
 
 export function setLoading(on, pct = 0, message = "Loading…") {
@@ -1073,6 +1151,7 @@ function localFrameDocument(frame) {
   } catch { return null; }
 }
 function onFrameLoad(t) {
+  if (state.challengeNotice?.tabId === t.id && Date.now() - state.challengeNotice.at > 4000) dismissChallengeNotice(t.id);
   if (t.localPage === "tiktok" && state.tabs.includes(t) && t.view === "page") {
     const frame = frameFor(t), doc = localFrameDocument(frame), load = t.pageLoad, url = t.url;
     if (doc?.URL !== tiktokPlayerPage()) return;
@@ -1794,6 +1873,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   url = normalizeTikTokNavigation(url);
   resetPlaybackHandoff(t, url);
   const load = t.pageLoad = Symbol();
+  dismissChallengeNotice(t.id);
   t.pendingProxyNotice = null;
   const current = () => state.tabs.includes(t) && t.view === "page" && t.pageLoad === load && t.url === url;
   const previousUrl = t.url;
@@ -4026,6 +4106,17 @@ async function handleMessage(e) {
     if (!target || !popup) return;
     if (blockPlaybackPopup(t.url, target) || interceptAccount(target, t.url)) { closeTab(popup.id, { silent: true }); return; }
     void loadInTab(popup, target, { loadFrame: true });
+    return;
+  }
+  if (d.type === "veyra:challenge-page" && d.url) {
+    const u = canonical(d.url);
+    if (!u || t.view !== "page" || t.localPage) return;
+    state.challengeNotice = {
+      tabId: t.id, url: u, at: Date.now(),
+      kind: d.kind === "turnstile" ? "turnstile" : "cloudflare",
+      interactive: !!d.interactive, stalled: !!d.stalled, widgetMissing: !!d.widgetMissing
+    };
+    renderChallengeNotice();
     return;
   }
   if (d.type === "veyra:challenge" && d.url) {

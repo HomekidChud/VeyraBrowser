@@ -357,6 +357,16 @@ textarea.input{height:auto;padding:10px 12px;resize:vertical;font-family:var(--f
 .tab-frame.frame-active{display:block}
 .frame-wrap.device .tab-frame{box-shadow:0 0 0 1px var(--line-2),0 10px 40px rgba(0,0,0,.35);margin:16px auto;height:calc(100% - 32px);border-radius:6px}
 .frame-wrap.device{background:var(--bg-2)}
+/* Security-check notice: a proxied page is asking for a human check
+   (Cloudflare Turnstile and similar) and may need the real browser. */
+.challenge-notice{position:absolute;top:8px;left:8px;right:8px;z-index:7;display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid color-mix(in oklab,var(--warn) 42%,var(--line-2));border-radius:12px;background:color-mix(in oklab,var(--surface) 92%,var(--warn) 8%);color:var(--text);box-shadow:0 12px 30px rgba(0,0,0,.28)}
+.challenge-notice.hidden{display:none}
+.challenge-notice-icon{width:18px;height:18px;flex:none;margin-top:1px;color:var(--warn)}
+.challenge-notice-copy{display:grid;gap:2px;min-width:0;flex:1}
+.challenge-notice-copy strong{font:700 .9rem/1.25 var(--font-ui)}
+.challenge-notice-copy span{font-size:.82rem;line-height:1.45;color:var(--text-2)}
+.challenge-notice-actions{display:flex;align-items:center;gap:6px;flex:none}
+@media (max-width:720px){.challenge-notice{flex-wrap:wrap}.challenge-notice-actions{width:100%;justify-content:flex-end}}
 .browser-surface{width:100%;height:100%;display:none;object-fit:contain;background:#fff;outline:none}
 .browser-surface.frame-active{display:block}
 .frame-loader{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:var(--bg);color:var(--text-2);z-index:3}
