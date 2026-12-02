@@ -1309,6 +1309,14 @@ async function routeBrowserRequired(t, url, key, reason) {
     }
   };
   const explicitBrowser = String(settings.runtime || "auto") === "browser";
+  // Only Cloudflare challenges and must-have-Chromium hosts may leave the fast proxy;
+  // blank-shell/hydration/service-worker heuristics must never flip video sites.
+  const securityReason = /^security-(check|challenge)$/.test(String(reason || ""));
+  if (!securityReason && !explicitBrowser && !hostNeedsRealBrowser(url)) {
+    addLog("debug", `${hostOf(url)} requested a browser feature (${reason || "browser-required"}); staying on FAST_PROXY.`);
+    offerRecovery();
+    return;
+  }
   if (t.tiktokProxyUrl === url || (!explicitBrowser && !browserFallbackAllowed())) {
     addLog("debug", `${hostOf(url)} requested a browser feature; keeping the full FAST_PROXY page (${reason || "browser-required"}).`);
     offerRecovery();
@@ -1830,7 +1838,9 @@ async function capability(url) {
     }
     const mode = result?.mode || "FAST_PROXY";
     if (typeof primary?.lean === "boolean") state.server.leanMode = primary.lean;
-    if (session && state.session === session) state.capabilityCache.set(host, mode);
+    // A challenge on one URL must not flip every page on the host (e.g. video pages) to Chromium.
+    const hostWide = mode !== "BROWSER_ENGINE" || hostNeedsRealBrowser(url);
+    if (hostWide && session && state.session === session) state.capabilityCache.set(host, mode);
     return mode;
   } catch { return "FAST_PROXY"; }
 }
