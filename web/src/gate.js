@@ -22,9 +22,9 @@
       }
       if (hinted) return hinted;
       const selected = String(window.__VEYRA_API__ || "").trim();
-      const raw = selected || document.querySelector('meta[name="veyra-api"]')?.content || "https://veyraserver-xscy.onrender.com";
+      const raw = selected || document.querySelector('meta[name="veyra-api"]')?.content || "https://veyra-browser-lane.onrender.com";
       return new URL(raw).origin;
-    } catch { return "https://veyraserver-xscy.onrender.com"; }
+    } catch { return "https://veyra-browser-lane.onrender.com"; }
   };
   const API_ORIGIN = apiFromMeta();
   const token = () => { try { return localStorage.getItem(GATE_KEY) || ""; } catch { return ""; } };

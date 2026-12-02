@@ -1,6 +1,6 @@
 "use strict";
 
-const API = (document.querySelector('meta[name="veyra-api"]')?.content || "https://veyraserver-xscy.onrender.com").replace(/\/$/, "");
+const API = (document.querySelector('meta[name="veyra-api"]')?.content || "https://veyra-browser-lane.onrender.com").replace(/\/$/, "");
 const $ = id => document.getElementById(id);
 
 class ApiError extends Error {

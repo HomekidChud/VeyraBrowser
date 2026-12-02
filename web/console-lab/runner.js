@@ -7,7 +7,7 @@
   const RESOURCE_TIMEOUT_MS = 3000;
   const REQUEST_GAP_MS = 180;
   const POLL_MS = 8000;
-  const API_ORIGIN = (document.querySelector('meta[name="veyra-api"]')?.content || "https://veyraserver-xscy.onrender.com").replace(/\/$/, "");
+  const API_ORIGIN = (document.querySelector('meta[name="veyra-api"]')?.content || "https://veyra-browser-lane.onrender.com").replace(/\/$/, "");
   const PAGE_URL = window.__VEYRA_PAGE_URL__ || location.href;
   const proxied = window.__VEYRA_PROXY__ === true;
   const $ = (id) => document.getElementById(id);

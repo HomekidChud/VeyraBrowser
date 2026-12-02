@@ -12,7 +12,7 @@ export function bootParam(name) {
   } catch { return null; }
 }
 
-const DEFAULT_API = "https://veyraserver-xscy.onrender.com";
+const DEFAULT_API = "https://veyra-browser-lane.onrender.com";
 function deploymentApi() {
   try {
     const localPage = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);

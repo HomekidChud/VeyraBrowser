@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="veyra-api" content="https://veyraserver-xscy.onrender.com">
-  <link rel="preconnect" href="https://veyraserver-xscy.onrender.com" crossorigin>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; img-src 'self' data:; connect-src 'self' https://veyraserver-xscy.onrender.com https://*.onrender.com https://*.fly.dev https://*.up.railway.app https://*.railway.app https://*.koyeb.app https://*.zeabur.app https://*.manus.computer https://*.workers.dev https://api.veyra.dev; font-src 'self' https://fonts.gstatic.com">
+  <meta name="veyra-api" content="https://veyra-browser-lane.onrender.com">
+  <link rel="preconnect" href="https://veyra-browser-lane.onrender.com" crossorigin>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; img-src 'self' data:; connect-src 'self' https://veyra-browser-lane.onrender.com https://*.onrender.com https://*.fly.dev https://*.up.railway.app https://*.railway.app https://*.koyeb.app https://*.zeabur.app https://*.manus.computer https://*.workers.dev https://api.veyra.dev; font-src 'self' https://fonts.gstatic.com">
   <meta name="description" content="Fetch webpages, search the Veyra index, and track request usage with the Veyra API.">
   <title>Veyra Developer Platform</title>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -187,11 +187,11 @@
                 <button class="btn code-copy" type="button" data-copy-code>Copy</button>
               </div>
               <pre class="docs code-block" data-lang="curl"><span class="c"># Set VYR_KEY in your environment before running this.</span>
-curl --fail-with-body -sS https://veyraserver-xscy.onrender.com/api/v1/fetch \
+curl --fail-with-body -sS https://veyra-browser-lane.onrender.com/api/v1/fetch \
   -H "Authorization: Bearer $VYR_KEY" \
   --json '{"url":"https://example.com/","format":"text"}'</pre>
               <pre class="docs code-block" data-lang="node" hidden><span class="c">// Save as fetch-page.mjs and run with Node.js 20+.</span>
-const r = await fetch("https://veyraserver-xscy.onrender.com/api/v1/fetch", {
+const r = await fetch("https://veyra-browser-lane.onrender.com/api/v1/fetch", {
   method: "POST",
   headers: {
     Authorization: `Bearer ${process.env.VYR_KEY}`,
@@ -210,7 +210,7 @@ import os
 import requests
 
 r = requests.post(
-    "https://veyraserver-xscy.onrender.com/api/v1/fetch",
+    "https://veyra-browser-lane.onrender.com/api/v1/fetch",
     headers={"Authorization": f"Bearer {os.environ['VYR_KEY']}"},
     json={"url": "https://example.com/", "format": "text"},
     timeout=30,
@@ -245,7 +245,7 @@ app.get("/", (_req, res) =&gt; {
 });
 app.get("/preview", async (_req, res) =&gt; {
   try {
-    const r = await fetch("https://veyraserver-xscy.onrender.com/api/v1/fetch", {
+    const r = await fetch("https://veyra-browser-lane.onrender.com/api/v1/fetch", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${process.env.VYR_KEY}`,
@@ -306,7 +306,7 @@ app.listen(3000, "127.0.0.1");</pre>
       </div>
       <section class="reference-index" aria-label="Public endpoints">
         <div class="reference-toolbar">
-          <div class="reference-base"><span>Base URL</span><code>https://veyraserver-xscy.onrender.com</code></div>
+          <div class="reference-base"><span>Base URL</span><code>https://veyra-browser-lane.onrender.com</code></div>
           <label for="referenceFilter" class="sr-only">Filter endpoints</label>
           <input id="referenceFilter" class="ref-filter" type="search" placeholder="Filter by name, method, or path">
         </div>
