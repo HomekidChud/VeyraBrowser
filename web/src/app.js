@@ -1863,15 +1863,11 @@ async function capability(url) {
     // Keep clean/verified sites on VeyraServer Fast Proxy. The side lane is
     // reserved for challenges the primary positively identifies as Cloudflare.
     if (primary?.cloudflareChallenge === true || primary?.challenge === "security-verification") {
-      try {
-        const tab = state.tabs.find(candidate => candidate.view === "page" && hostOf(candidate.url) === host);
-        const laneSessionId = tab ? await ensureBrowserLaneSession(tab, url) : "";
-        const askLane = () => api("/api/browser/capability", { json: { url, proxySessionId: laneSessionId || session?.id }, timeoutMs: 45000, apiBase: BROWSER_API });
-        let lane; try { lane = await askLane(); } catch { lane = await askLane(); }
-        // The lane confirmed the challenge, or the primary already did: either way the lane owns this page.
-        result = lane?.mode === "BROWSER_ENGINE" ? lane : { ...primary, mode: "BROWSER_ENGINE" };
-      } catch { result = { ...primary, mode: "BROWSER_ENGINE" }; }
-      if (result.mode === "BROWSER_ENGINE") laneHosts.add(host);
+      // The primary already proved the challenge, so send the tab straight to
+      // the lane. Asking the lane to re-probe meant a second cold navigation
+      // (45-90s) before any session existed.
+      result = { ...primary, mode: "BROWSER_ENGINE" };
+      laneHosts.add(host);
     } else if (primary?.mode === "BROWSER_ENGINE") {
       // Broad "heavy page" hints are not a reason to leave Fast Proxy.
       result = { ...primary, mode: "FAST_PROXY" };
