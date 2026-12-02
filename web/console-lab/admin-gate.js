@@ -2,7 +2,7 @@
   "use strict";
 
   const TRUSTED_VEYRA_ORIGIN = "https://homekidchud.github.io";
-  const API_ORIGIN = (document.querySelector('meta[name="veyra-api"]')?.content || "https://veyra-browser-lane.onrender.com").replace(/\/$/, "");
+  const API_ORIGIN = (document.querySelector('meta[name="veyra-api"]')?.content || "https://veyraserver-xscy.onrender.com").replace(/\/$/, "");
   const $ = id => document.getElementById(id);
   const gate = $("accessGate");
   const lab = $("lab");

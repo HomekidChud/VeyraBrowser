@@ -2,9 +2,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const appSource = fs.readFileSync(new URL("../web/src/app.js", import.meta.url), "utf8");
+const coreSource = fs.readFileSync(new URL("../web/src/core.js", import.meta.url), "utf8");
+const bootSource = fs.readFileSync(new URL("../web/config/boot.json", import.meta.url), "utf8");
 const chromiumSource = fs.readFileSync(new URL("../web/src/chromium-capability.js", import.meta.url), "utf8");
 const swSource = fs.readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
-assert.match(appSource, /async function serverChromiumAvailable\(\)/, "the client checks the server's advertised Chromium capability");
+assert.match(appSource, /async function serverChromiumAvailable\(\)/, "the client checks the side lane's advertised Chromium capability");
+assert.match(coreSource, /const DEFAULT_API = "https:\/\/veyraserver-xscy\.onrender\.com"/, "VeyraServer is the default API origin");
+assert.match(coreSource, /requestPath\.startsWith\("\/api\/browser\/"\) \? BROWSER_API : API/, "browser-engine endpoints use the dedicated side lane while regular APIs use the primary");
+assert.match(appSource, /if \(primary\?\.challenge\)/, "Chromium side-lane capability is consulted only after the primary reports a challenge");
+assert.match(bootSource, /"apiBase": "https:\/\/veyraserver-xscy\.onrender\.com"/, "deployment boot config selects VeyraServer as primary");
 assert.match(chromiumSource, /status\?\.chromiumEnabled === true/, "missing or disabled Chromium must be treated as unavailable");
 assert.match(chromiumSource, /age < ttl/, "server Chromium capability results must expire instead of remaining stale for a whole tab session");
 assert.match(appSource, /setProxyFrame\(f, proxyUrl\(url, "view", session\.id/, "normal page loads use the upstream page proxy in the browser frame");

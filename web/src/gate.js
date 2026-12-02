@@ -22,11 +22,12 @@
       }
       if (hinted) return hinted;
       const selected = String(window.__VEYRA_API__ || "").trim();
-      const raw = selected || document.querySelector('meta[name="veyra-api"]')?.content || "https://veyra-browser-lane.onrender.com";
+      const raw = selected || document.querySelector('meta[name="veyra-api"]')?.content || "https://veyraserver-xscy.onrender.com";
       return new URL(raw).origin;
-    } catch { return "https://veyra-browser-lane.onrender.com"; }
+    } catch { return "https://veyraserver-xscy.onrender.com"; }
   };
   const API_ORIGIN = apiFromMeta();
+  const BROWSER_API_ORIGIN = (() => { try { return new URL(document.querySelector('meta[name="veyra-browser-api"]')?.content || "https://veyra-browser-lane.onrender.com").origin; } catch { return "https://veyra-browser-lane.onrender.com"; } })();
   const token = () => { try { return localStorage.getItem(GATE_KEY) || ""; } catch { return ""; } };
   const authStore = () => {
     const query = new URLSearchParams(location.search);
@@ -61,7 +62,7 @@
       let url = "";
       if (typeof input === "string" || input instanceof URL) url = String(input);
       else if (input?.url) url = String(input.url);
-      if (url && new URL(url, location.href).origin === API_ORIGIN) {
+      if (url && [API_ORIGIN, BROWSER_API_ORIGIN].includes(new URL(url, location.href).origin)) {
         const headers = new Headers(init.headers || {});
         const current = token();
         if (current && !headers.has("x-veyra-gate")) headers.set("x-veyra-gate", current);

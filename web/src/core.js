@@ -12,7 +12,8 @@ export function bootParam(name) {
   } catch { return null; }
 }
 
-const DEFAULT_API = "https://veyra-browser-lane.onrender.com";
+const DEFAULT_API = "https://veyraserver-xscy.onrender.com";
+const DEFAULT_BROWSER_API = "https://veyra-browser-lane.onrender.com";
 function deploymentApi() {
   try {
     const localPage = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
@@ -25,6 +26,14 @@ function deploymentApi() {
   } catch { return DEFAULT_API; }
 }
 export const API = deploymentApi();
+export const BROWSER_API = (() => {
+  try {
+    const raw = document.querySelector('meta[name="veyra-browser-api"]')?.content || DEFAULT_BROWSER_API;
+    const u = new URL(raw);
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.search || u.hash) throw new Error("invalid browser API metadata");
+    return u.href.replace(/\/$/, "");
+  } catch { return DEFAULT_BROWSER_API; }
+})();
 export const API_ORIGIN = (() => { try { return new URL(API).origin; } catch { return ""; } })();
 export const VERSION = "8.36.0";
 
@@ -229,7 +238,8 @@ export async function api(path, options = {}) {
     const privateTraffic = INCOGNITO || !auth.user || hooks.isEphemeralSession?.();
     const requestPath = privateTraffic && path.startsWith("/api/search")
       ? `${path}${path.includes("?") ? "&" : "?"}private=1` : path;
-    const response = await rawFetch(API + requestPath, { method, headers, body, signal: controller.signal, credentials: "omit", ...(privateTraffic ? { cache: "no-store" } : {}) });
+    const apiBase = options.apiBase || (requestPath.startsWith("/api/browser/") ? BROWSER_API : API);
+    const response = await rawFetch(apiBase + requestPath, { method, headers, body, signal: controller.signal, credentials: "omit", ...(privateTraffic ? { cache: "no-store" } : {}) });
     apiLastSuccessAt = Date.now();
     const rid = response.headers.get("X-Veyra-Request-ID") || requestId;
     const text = await response.text();

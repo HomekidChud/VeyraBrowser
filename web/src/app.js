@@ -2,7 +2,7 @@ import {
   API, API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
   settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin,
   engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED
-} from "./core.js?v=8.36.1-resilience";
+} from "./core.js?v=8.36.2-main-lane";
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
@@ -1286,7 +1286,7 @@ function proxyDocLooksBlank(t) {
 }
 const browserFallbackAllowed = () => settings.browserFallback !== false && ["auto", "crawler"].includes(String(settings.runtime || "auto"));
 const probeServerChromium = createChromiumCapabilityProbe({
-  request: () => api("/api/acquisition/status", { timeoutMs: 6000 }),
+  request: () => api("/api/acquisition/status", { timeoutMs: 6000, apiBase: "https://veyra-browser-lane.onrender.com" }),
   ttlMs: 30_000
 });
 async function serverChromiumAvailable() {
@@ -1784,7 +1784,23 @@ async function capability(url) {
   if (ephemeralSession()) return "FAST_PROXY";
   const host = hostOf(url); const c = state.capabilityCache.get(host); if (c) return c;
   const session = state.session;
-  try { const r = await api("/api/browser/capability", { json: { url, proxySessionId: session?.id }, timeoutMs: 12000 }); const m = r?.mode || "FAST_PROXY"; if (typeof r?.lean === "boolean") state.server.leanMode = r.lean; if (session && state.session === session) state.capabilityCache.set(host, m); return m; } catch { return "FAST_PROXY"; }
+  try {
+    const request = { json: { url, proxySessionId: session?.id }, timeoutMs: 12000 };
+    const primary = await api("/api/browser/capability", { ...request, apiBase: API });
+    let result = primary;
+    // Keep clean/verified sites on the primary's Fast Proxy. Consult the
+    // Chromium side lane only when the primary explicitly reports a challenge.
+    if (primary?.challenge) {
+      try {
+        const lane = await api("/api/browser/capability", request);
+        if (lane?.mode === "BROWSER_ENGINE") result = lane;
+      } catch {}
+    }
+    const mode = result?.mode || "FAST_PROXY";
+    if (typeof primary?.lean === "boolean") state.server.leanMode = primary.lean;
+    if (session && state.session === session) state.capabilityCache.set(host, mode);
+    return mode;
+  } catch { return "FAST_PROXY"; }
 }
 function desiredStrategy(url) {
   const r = String(settings.runtime || "auto");

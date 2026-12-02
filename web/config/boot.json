@@ -1,5 +1,5 @@
 {
-  "apiBase": "https://veyra-browser-lane.onrender.com",
+  "apiBase": "https://veyraserver-xscy.onrender.com",
   "apiFallbacks": [],
   "apiFailover": {
     "enabled": true,

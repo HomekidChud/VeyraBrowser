@@ -11,7 +11,7 @@
 
 import { loadPool, loadPublished, composeCandidates, refreshPublishedServers } from "./server-pool.js";
 
-export const DEFAULT_API = "https://veyra-browser-lane.onrender.com";
+export const DEFAULT_API = "https://veyraserver-xscy.onrender.com";
 export const API_ENDPOINT_STORAGE_KEY = "veyra-api-endpoint";
 export const API_FAILOVER_AT_KEY = "veyra-api-failover-at";
 
