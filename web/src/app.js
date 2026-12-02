@@ -1007,7 +1007,7 @@ function activeChallengeNotice() {
   const t = activeTab();
   const notice = state.challengeNotice;
   if (!t || !notice || notice.tabId !== t.id) return null;
-  if (t.view !== "page" || t.localPage) return null;
+  if (t.view !== "page" || t.localPage || isRemote(t)) return null;
   return notice;
 }
 function dismissChallengeNotice(tabId) {
@@ -1018,6 +1018,12 @@ function dismissChallengeNotice(tabId) {
 }
 function challengeNoticeCopy(notice) {
   const host = hostOf(notice.url);
+  if (notice.kind === "unreachable") {
+    return {
+      title: "The site could not be reached through Veyra",
+      body: `Cloudflare could not reach ${host} from Veyra's proxy network, so the check cannot finish here. Open the site in a new tab, where it usually loads normally.`
+    };
+  }
   if (notice.kind === "turnstile" && notice.stalled && notice.widgetMissing) {
     return {
       title: "This check needs the real browser",
@@ -1053,10 +1059,19 @@ function renderChallengeNotice() {
     el.setAttribute("role", "status");
     el.innerHTML = `<svg class="challenge-notice-icon"><use href="#i-shield"/></svg>`
       + `<div class="challenge-notice-copy"><strong id="challengeNoticeTitle"></strong><span id="challengeNoticeText"></span></div>`
-      + `<div class="challenge-notice-actions"><button type="button" class="btn sm" id="challengeNoticeOpen">Open in new tab</button>`
+      + `<div class="challenge-notice-actions"><button type="button" class="btn sm primary hidden" id="challengeNoticeVerify">Verify in Chromium</button>`
+      + `<button type="button" class="btn sm" id="challengeNoticeOpen">Open in new tab</button>`
       + `<button type="button" class="btn sm ghost" id="challengeNoticeRetry">Retry</button>`
       + `<button type="button" class="icon-btn sm" id="challengeNoticeClose" aria-label="Dismiss security check notice"><svg><use href="#i-x"/></svg></button></div>`;
     wrap.appendChild(el);
+    $("challengeNoticeVerify").onclick = () => {
+      const current = activeChallengeNotice(); if (!current) return;
+      const tab = state.tabs.find(x => x.id === current.tabId); if (!tab) return;
+      dismissChallengeNotice(tab.id);
+      tab.challengeEscalated = true; tab.wasVerifying = false; tab.challengeReturned = false;
+      tab.compatFallbackTried?.delete(`${current.url}|security-check`);
+      void routeBrowserRequired(tab, current.url, `${current.url}|security-check`, "security-check");
+    };
     $("challengeNoticeOpen").onclick = () => {
       const current = activeChallengeNotice(); if (!current) return;
       window.open(current.url, "_blank", "noopener");
@@ -1071,6 +1086,18 @@ function renderChallengeNotice() {
     $("challengeNoticeClose").onclick = () => dismissChallengeNotice();
   }
   const copy = challengeNoticeCopy(notice);
+  const verify = $("challengeNoticeVerify");
+  if (verify) {
+    const ready = state.server?.chromiumEnabled === true;
+    verify.classList.toggle("hidden", !ready);
+    if (!ready && Date.now() - (state.chromiumProbeAt || 0) > 30000 && !state.chromiumProbeInFlight) {
+      state.chromiumProbeAt = Date.now();
+      state.chromiumProbeInFlight = true;
+      void serverChromiumAvailable()
+        .then(ok => { if (ok) renderChallengeNotice(); })
+        .finally(() => { state.chromiumProbeInFlight = false; });
+    }
+  }
   $("challengeNoticeTitle").textContent = copy.title;
   $("challengeNoticeText").textContent = copy.body;
   el.classList.remove("hidden");
@@ -4113,7 +4140,7 @@ async function handleMessage(e) {
     if (!u || t.view !== "page" || t.localPage) return;
     state.challengeNotice = {
       tabId: t.id, url: u, at: Date.now(),
-      kind: d.kind === "turnstile" ? "turnstile" : "cloudflare",
+      kind: d.kind === "turnstile" ? "turnstile" : d.kind === "unreachable" ? "unreachable" : "cloudflare",
       interactive: !!d.interactive, stalled: !!d.stalled, widgetMissing: !!d.widgetMissing
     };
     renderChallengeNotice();
