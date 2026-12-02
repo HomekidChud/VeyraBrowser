@@ -113,6 +113,7 @@ export function makeRemoteFrames({ base, request = fetch, draw, onState = () => 
     clearTimeout(job.watch);
     clearInterval(job.stats);
   };
+  const shotUrl = job => `${job.base || base}/api/browser/session/${encodeURIComponent(job.id)}/screenshot?ts=${Date.now()}`;
   const fallbackFrame = async job => {
     if (run !== job || job.mode !== "snapshot" || job.pending) return;
     clearTimeout(job.retry); job.retry = null;
@@ -122,7 +123,7 @@ export function makeRemoteFrames({ base, request = fetch, draw, onState = () => 
     job.abort.signal.addEventListener("abort", cancel, { once: true });
     const deadline = setTimeout(cancel, 6500);
     try {
-      const img = await loadSnapshot(`${job.url}/screenshot?ts=${Date.now()}`, { signal: ctl.signal });
+      const img = await loadSnapshot(shotUrl(job), { signal: ctl.signal });
       if (run === job) {
         draw(img);
         report(job, "snapshot");
@@ -154,7 +155,7 @@ export function makeRemoteFrames({ base, request = fetch, draw, onState = () => 
     watch(6500);
     try {
       if (typeof createImageBitmap !== "function") return startFallback(job);
-      const response = await request(`${job.url}/frames?quality=${job.quality}`, {
+      const response = await request(`${job.base || base}/api/browser/session/${encodeURIComponent(job.id)}/frames?quality=${job.quality}`, {
         headers: { "X-Veyra-Proxy-Session": job.owner }, credentials: "omit", cache: "no-store", signal: pipe.signal
       });
       reconnect = response.status === 409;
@@ -199,11 +200,12 @@ export function makeRemoteFrames({ base, request = fetch, draw, onState = () => 
     }
   };
   return {
-    start(id, owner, quality) {
+    start(id, owner, quality, baseUrl) {
       quality = streamPreset(quality);
-      if (run?.id === id && run.quality === quality && run.owner === owner) return;
+      const streamBase = baseUrl || base;
+      if (run?.id === id && run.quality === quality && run.owner === owner && run.base === streamBase) return;
       stop();
-      const job = run = { id, owner, quality, url: `${base}/api/browser/session/${encodeURIComponent(id)}`,
+      const job = run = { id, owner, quality, base: streamBase,
         abort: new AbortController(), drawn: 0, retries: 0 };
       let since = performance.now();
       job.stats = setInterval(() => {

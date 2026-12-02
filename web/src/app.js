@@ -1511,7 +1511,11 @@ function startRemoteFrames(t) {
     $("remoteError").style.display = "none"; $("remoteLoading").style.display = "grid";
     displayedRemote = id;
   }
-  remoteFrames?.start(id, t.browserLaneSessionId || t.sessionId, streamPreset(settings.streamQuality));
+  // A lane-hosted browser session only exists on the browser lane; asking the
+  // primary server for its frames or screenshots returns 404 and leaves the
+  // surface stuck on "Waiting for frame…".
+  const frameBase = t.browserLaneSessionId ? BROWSER_API : API;
+  remoteFrames?.start(id, t.browserLaneSessionId || t.sessionId, streamPreset(settings.streamQuality), frameBase);
 }
 function tabProxyUrl(tab, url, mode = "view", primarySessionId = "", from = "") {
   const siteKey = host => String(host || "").split(".").slice(-2).join(".");
