@@ -1024,6 +1024,12 @@ function challengeNoticeCopy(notice) {
       body: `Cloudflare could not reach ${host} from Veyra's proxy network, so the check cannot finish here. Open the site in a new tab, where it usually loads normally.`
     };
   }
+  if (notice.kind === "blocked") {
+    return {
+      title: "This site refused the connection",
+      body: `${host} answered with its own block page instead of the site. That decision is made on Veyra's network address, so opening the site in a new tab is the way through.`
+    };
+  }
   if (notice.kind === "turnstile" && notice.stalled && notice.widgetMissing) {
     return {
       title: "This check needs the real browser",
@@ -4140,7 +4146,7 @@ async function handleMessage(e) {
     if (!u || t.view !== "page" || t.localPage) return;
     state.challengeNotice = {
       tabId: t.id, url: u, at: Date.now(),
-      kind: d.kind === "turnstile" ? "turnstile" : d.kind === "unreachable" ? "unreachable" : "cloudflare",
+      kind: d.kind === "turnstile" ? "turnstile" : d.kind === "unreachable" ? "unreachable" : d.kind === "blocked" ? "blocked" : "cloudflare",
       interactive: !!d.interactive, stalled: !!d.stalled, widgetMissing: !!d.widgetMissing
     };
     renderChallengeNotice();
