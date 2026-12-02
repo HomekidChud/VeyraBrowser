@@ -11,7 +11,7 @@ assert.match(coreSource, /const DEFAULT_API = "https:\/\/veyraserver-xscy\.onren
 assert.match(coreSource, /path\.startsWith\("\/api\/browser\/"\) \? BROWSER_API : API/, "browser-engine endpoints use the dedicated side lane while regular APIs use the primary");
 assert.match(coreSource, /const isolatedBrowserLane = apiBase === BROWSER_API && BROWSER_API !== API/, "browser lane requests are isolated from primary-service credentials");
 assert.match(coreSource, /if \(requestToken && !isolatedBrowserLane\)/, "primary login credentials are not sent to the browser lane");
-assert.match(appSource, /if \(primary\?\.cloudflareChallenge === true\)/, "Chromium side-lane capability is consulted only after the primary positively confirms a Cloudflare challenge");
+assert.match(appSource, /if \(primary\?\.cloudflareChallenge === true \|\| primary\?\.challenge === "security-verification"\)/, "Chromium side-lane capability is consulted only after the primary positively confirms a Cloudflare challenge");
 assert.match(appSource, /else if \(primary\?\.mode === "BROWSER_ENGINE"\)[\s\S]{0,180}mode: "FAST_PROXY"/, "broad heavy-page browser hints cannot move clean sites off the primary Fast Proxy");
 assert.match(appSource, /d\.provider !== "cloudflare"/, "generic challenge messages cannot automatically escalate to Chromium");
 assert.match(appSource, /\["cloudflare", "turnstile"\]\.includes\(notice\.kind\)/, "manual Chromium verification is shown only for Cloudflare challenge notices");
