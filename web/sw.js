@@ -1,4 +1,4 @@
-const CACHE = "veyra-browser-shell-v8.48.2-challenge";
+const CACHE = "veyra-browser-shell-v8.49.0-instant";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./styles/style.css?v=8.48.2-challenge", "./styles/extensions.css?v=8.48.0-ext-panel", "./styles/studio.css?v=3", "./styles/settings-deck.css?v=3", "./styles/velocity.css?v=2", "./styles/search-deck.css?v=17", "./styles/qr-open.css?v=1", "./src/bootstrap.js?v=8.48.2-challenge"];
 
 self.addEventListener("install", event => {
@@ -36,8 +36,20 @@ self.addEventListener("fetch", event => {
       });
       return cached || network;
     }
+    // Navigations: paint the cached document immediately, then refresh it in
+    // the background. The shell is the same HTML for every visit, so waiting
+    // on the network only delays the first frame.
+    const cachedPage = await cache.match(request, { ignoreSearch: true });
+    if (cachedPage) {
+      event.waitUntil(fetch(request).then(response => {
+        if (response.ok && /text\/html/i.test(response.headers.get("content-type") || "")) return cache.put(request, response.clone());
+      }).catch(() => {}));
+      return cachedPage;
+    }
     try {
-      return await fetch(request);
+      const response = await fetch(request);
+      if (response.ok && /text\/html/i.test(response.headers.get("content-type") || "")) cache.put(request, response.clone()).catch(() => {});
+      return response;
     } catch {
       return (await cache.match("./index.html")) || Response.error();
     }

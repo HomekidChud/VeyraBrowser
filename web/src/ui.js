@@ -457,6 +457,15 @@ function renderNewTab() {
   $("ntpRecent").onpointerover = warmIntent;
   $("ntpRecent").onfocusin = warmIntent;
   $("ntpRecent").onpointerdown = warmIntent;
+  // Idle warm: the first shortcuts are the most likely first click, so render
+  // them into the cache while the user is still reading the new tab.
+  const idleWarm = () => {
+    const sid = B.state.session?.id;
+    if (!sid) return;
+    if (navigator.connection?.saveData) return;
+    list.slice(0, 2).forEach(t => t?.url && prefetchPage(t.url, { sid, buildUrl: proxyUrl }));
+  };
+  (window.requestIdleCallback || (fn => setTimeout(fn, 1200)))(idleWarm, { timeout: 2500 });
   renderNtpSession();
 }
 hooks.renderNewTab = renderNewTab;
