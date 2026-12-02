@@ -4168,6 +4168,11 @@ async function handleMessage(e) {
   }
   if (d.type === "veyra:navigate" && d.url) {
     const target = canonical(d.url); if (!target) return;
+    if (d.source === "link-click") {
+      let fromRoot = false; try { fromRoot = frameFor(t)?.contentWindow === e.source; } catch {}
+      if (fromRoot && e.origin === API_ORIGIN && target !== t.url) void navigate(target, { tab: t, push: true, activate: false });
+      return;
+    }
     const opener = t.popupOf && state.tabs.find(tab => tab.id === t.popupOf);
     if (opener && frameFor(t)?.contentWindow === e.source && blockPlaybackPopup(opener.url, target)) { closeTab(t.id, { silent: true }); return; }
     const keepYouTubeProxy = t.youtubeProxyUrl === t.url && isYouTubeUrl(target);
