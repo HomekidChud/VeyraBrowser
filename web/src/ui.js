@@ -1,6 +1,6 @@
 import {
   API, $, qsa, esc, hostOf, displayUrl, uid, fmtClock, timeAgo, letterIcon, debounce, isMac, settings, saveSettings, load, save,
-  api, auth, setAuth, isAdmin, hooks, toast, promptDialog, openFloating, closeFloating, ctxMenu, engineName, addLog, copyText, VERSION, migrateSettings, INCOGNITO, APP_BASE
+  api, auth, setAuth, isAdmin, hooks, toast, promptDialog, openFloating, closeFloating, ctxMenu, engineName, addLog, copyText, VERSION, migrateSettings, INCOGNITO, APP_BASE, proxyUrl
 } from "./core.js?v=8.36.1-resilience";
 import { initExtensions } from "./extensions.js?v=8.48.0-ext-panel";
 import { initSettings } from "./settings.js?v=8.48.2-challenge";
@@ -13,6 +13,7 @@ import { openLauncher, openQuickTools } from "./velocity.js?v=2";
 import { performanceMode } from "./velocity-model.js?v=2";
 import { assignableBinding, shortcutKeys, shortcutMap } from "./shortcuts-model.js?v=2";
 import { openQrScanner } from "./qr-open.js?v=1";
+import { prefetchPage } from "./prefetch.js?v=1";
 
 let B;
 
@@ -442,6 +443,20 @@ function renderNewTab() {
   const recent = B.state.history.filter(x => x.kind === "page").filter((x, i, a) => a.findIndex(y => hostOf(y.url) === hostOf(x.url)) === i).slice(0, 6);
   $("ntpRecent").innerHTML = recent.map(r => { const li = letterIcon(r.url); return `<button class="recent-row" data-url="${esc(r.url)}"><b style="display:grid;place-items:center;width:18px;height:18px;border-radius:5px;background:${li.color};color:#fff;font-size:10px;flex:none">${esc(li.letter)}</b><span class="t">${esc(r.title || hostOf(r.url))}</span><time>${esc(timeAgo(r.time))}</time></button>`; }).join("") || `<p class="muted" style="margin:6px 8px">Sites you visit will show up here.</p>`;
   $("ntpRecent").onclick = e => { const b = e.target.closest("[data-url]"); if (b) B.go(b.dataset.url); };
+  // Warm the proxy the moment intent is visible, not on click. The server
+  // renders and caches the page, so the tab opens against a ready response.
+  const warmIntent = e => {
+    const tile = e.target.closest(".tile[data-i]");
+    const row = e.target.closest("[data-url]");
+    const url = row ? row.dataset.url : tile ? list[Number(tile.dataset.i)]?.url : "";
+    if (url) prefetchPage(url, { sid: B.state.session?.id || "", buildUrl: proxyUrl });
+  };
+  $("ntpTiles").onpointerover = warmIntent;
+  $("ntpTiles").onfocusin = warmIntent;
+  $("ntpTiles").onpointerdown = warmIntent;
+  $("ntpRecent").onpointerover = warmIntent;
+  $("ntpRecent").onfocusin = warmIntent;
+  $("ntpRecent").onpointerdown = warmIntent;
   renderNtpSession();
 }
 hooks.renderNewTab = renderNewTab;
