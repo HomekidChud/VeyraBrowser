@@ -4166,6 +4166,18 @@ async function handleMessage(e) {
     void routeBrowserRequired(t, u, `${u}|security-challenge`, "security-challenge");
     return;
   }
+  if (d.type === "veyra:dom-ready") {
+    // The iframe load event waits for every image, video and tracker, which on
+    // heavy sites (Roblox, The Verge) kept the loading screen up for 30s+ over
+    // a page that was already usable. Reveal it as soon as the DOM is parsed.
+    let fromRoot = false; try { fromRoot = frameFor(t)?.contentWindow === e.source; } catch {}
+    if (fromRoot && e.origin === API_ORIGIN && t.view === "page" && t.loading) {
+      t.loading = false; clearTimeout(t.loadGuard); clearTimeout(t.proxySlowTimer);
+      if (activeTab() === t) setLoading(false);
+      renderTabsSoon();
+    }
+    return;
+  }
   if (d.type === "veyra:navigate" && d.url) {
     const target = canonical(d.url); if (!target) return;
     if (d.source === "link-click") {
