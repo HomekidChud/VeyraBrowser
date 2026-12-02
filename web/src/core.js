@@ -28,9 +28,14 @@ function deploymentApi() {
 export const API = deploymentApi();
 export const BROWSER_API = (() => {
   try {
-    const raw = document.querySelector('meta[name="veyra-browser-api"]')?.content || DEFAULT_BROWSER_API;
+    // Local development and testing need to point the browser lane at a local
+    // server too; only loopback overrides are honoured, same rule as the API.
+    const localPage = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+    const hinted = localPage ? (bootParam("veyra_browser_api") || "") : "";
+    const raw = hinted || document.querySelector('meta[name="veyra-browser-api"]')?.content || DEFAULT_BROWSER_API;
     const u = new URL(raw);
     if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.search || u.hash) throw new Error("invalid browser API metadata");
+    if (hinted && !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) throw new Error("local browser API override must target loopback");
     return u.href.replace(/\/$/, "");
   } catch { return DEFAULT_BROWSER_API; }
 })();
@@ -316,6 +321,8 @@ export async function getNeuralStats() {
 }
 
 export const logs = [];
+// Support/diagnostics hook: lets a console or test harness read the in-app log.
+try { globalThis.__VEYRA_LOGS = logs; } catch { /* non-browser context */ }
 export function addLog(level, message, meta = {}) {
   logs.push({ time: Date.now(), level, message: String(message), meta }); if (logs.length > 3000) logs.splice(0, logs.length - 3000);
   hooks.onLog?.();

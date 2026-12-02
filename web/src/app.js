@@ -1286,8 +1286,13 @@ function proxyDocLooksBlank(t) {
   return { blank, nodes: s.nodes };
 }
 const browserFallbackAllowed = () => settings.browserFallback !== false && ["auto", "crawler"].includes(String(settings.runtime || "auto"));
+// Ask the browser lane directly whether it can run Chromium. The old probe
+// read /api/acquisition/status, whose chromiumEnabled flag reflects the *proxy*
+// engine, so a healthy lane could look unavailable and every challenge stayed
+// stuck on the fast proxy.
 const probeServerChromium = createChromiumCapabilityProbe({
-  request: () => api("/api/acquisition/status", { timeoutMs: 6000, apiBase: "https://veyra-browser-lane.onrender.com" }),
+  request: () => api("/api/browser/status", { timeoutMs: 20000, apiBase: BROWSER_API, noFailover: true })
+    .then(status => ({ chromiumEnabled: status?.enabled === true || status?.available === true })),
   ttlMs: 30_000
 });
 async function serverChromiumAvailable() {
@@ -1539,6 +1544,32 @@ const waitForApi = createApiReadiness(signal => rawFetch(`${API}/api/health`, {
 export async function wakeServer() {
   setLoading(true, 18, "Waiting for the Veyra server…");
   return waitForApi();
+}
+// The browser lane sleeps when it has no traffic, and a cold start costs 30–45
+// seconds before the first challenge page can render. Ping it in the background
+// when the app opens and every few minutes while the tab is visible, so a
+// Cloudflare handoff already has a warm Chromium to talk to.
+let laneWarmTimer = 0, laneWarmInFlight = false;
+export function warmBrowserLane() {
+  if (BROWSER_API === API) return Promise.resolve(false);
+  if (laneWarmInFlight) return Promise.resolve(true);
+  laneWarmInFlight = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60000);
+  return rawFetch(`${BROWSER_API}/api/browser/status`, {
+    cache: "no-store", credentials: "omit", signal: controller.signal
+  }).then(r => r.ok ? r.json() : null).then(status => {
+    if (status && typeof status === "object") {
+      state.server.chromiumEnabled = status.enabled === true || status.available === true;
+      addLog("info", `Browser lane ready · Chromium ${state.server.chromiumEnabled ? "enabled" : "disabled"}`);
+    }
+    return state.server.chromiumEnabled === true;
+  }).catch(() => false).finally(() => {
+    clearTimeout(timer);
+    laneWarmInFlight = false;
+    clearTimeout(laneWarmTimer);
+    laneWarmTimer = setTimeout(() => { if (!document.hidden) void warmBrowserLane(); }, 8 * 60_000);
+  });
 }
 async function createSessionWithWake() {
   const json = { incognito: !!state.incognito };
@@ -1870,6 +1901,13 @@ function hostNeedsRealBrowser(url) {
     if (/(^|\.)roblox\.com$/.test(h) || /(^|\.)rbxcdn\.com$/.test(h)) return true;
     if (/(^|\.)browser\.lol$/.test(h)) return true;
     if (/(^|\.)now\.gg$/.test(h) || /(^|\.)geforce\.com$/.test(h)) return true;
+    // ChatGPT's sign-in flow sits behind a Cloudflare bot check and the chat
+    // itself streams over long-lived requests. Only a real browser can hold
+    // that session, so chatgpt.com and OpenAI's login hosts go to the lane.
+    if (/(^|\.)(chatgpt\.com|chat\.openai\.com|auth\.openai\.com|chatgpt\.site)$/.test(h)) return true;
+    // Hard Cloudflare/Turnstile sites that can never finish the check inside the
+    // fast proxy. Keep them on the browser lane so they load first time.
+    if (/(^|\.)(nowsecure\.nl|poxel\.io|pixel\.io|nopecha\.com)$/.test(h)) return true;
   } catch {}
   return false;
 }
@@ -4219,6 +4257,20 @@ async function handleMessage(e) {
       interactive: !!d.interactive, stalled: !!d.stalled, widgetMissing: !!d.widgetMissing
     };
     renderChallengeNotice();
+    // Cloudflare only passes a check in a real browser, so hand the tab to the
+    // browser lane instead of leaving the user staring at the proxy's copy of
+    // the challenge. Non-Cloudflare notices (blocked, unreachable) stay as
+    // advice because Chromium cannot change a network-level refusal.
+    const blockable = state.challengeNotice.kind === "cloudflare" || state.challengeNotice.kind === "turnstile";
+    if (blockable && !CHROMIUM_TRY_DISABLED && settings.challengeHandoff !== false
+        && !interceptAccount(u, t.url) && !isRemote(t)) {
+      t.challengeTried ||= new Set();
+      if (!t.challengeTried.has(u)) {
+        t.challengeTried.add(u);
+        t.challengeEscalated = true; t.wasVerifying = false; t.challengeReturned = false;
+        void routeBrowserRequired(t, u, `${u}|security-challenge`, "security-challenge");
+      }
+    }
     return;
   }
   if (d.type === "veyra:challenge" && d.url) {
@@ -4496,6 +4548,7 @@ async function boot() {
     startIncognitoAddressRotation();
 
     addLog("info", `Veyra ${VERSION} ready · API ${API}`);
+    void warmBrowserLane();
   } catch (e) { showFatal(e); }
 }
 // CSP forbids inline handlers, so a failed tab favicon falls back to its

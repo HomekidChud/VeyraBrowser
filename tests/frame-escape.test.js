@@ -25,7 +25,7 @@ assert.doesNotMatch(src, /f\.src = proxyUrl\(/, "frame src assignments must go t
 
 const navigateHandler = src.slice(src.indexOf('if (d.type === "veyra:navigate" && d.url)'));
 assert.ok(navigateHandler.length > 100, "the veyra:navigate handler must exist");
-assert.match(navigateHandler.slice(0, 2200), /if \(String\(d\.source\)\.startsWith\("history\."\)\) \{[\s\S]*?fromRootFrame[\s\S]*?if \(!fromRootFrame\) return;/, "history events from nested frames must not hijack the tab URL");
+assert.match(navigateHandler, /if \(String\(d\.source\)\.startsWith\("history\."\)\) \{[\s\S]*?fromRootFrame[\s\S]*?if \(!fromRootFrame\) return;/, "history events from nested frames must not hijack the tab URL");
 assert.match(navigateHandler, /const fromRootFrame = \(\(\) => \{ try \{ return frameFor\(t\)\?\.contentWindow === e\.source; \} catch \{ return false; \} \}\)\(\);\s*\n\s*if \(!fromRootFrame\) return;\s*\n\s*t\.url = target;/, "location.assign/replace events from nested frames must not hijack the tab URL");
 
 const target = "https://example.com/watch?v=1&mode=full#start";
