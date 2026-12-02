@@ -1095,7 +1095,7 @@ function renderChallengeNotice() {
   const copy = challengeNoticeCopy(notice);
   const verify = $("challengeNoticeVerify");
   if (verify) {
-    const ready = state.server?.chromiumEnabled === true;
+    const ready = state.server?.chromiumEnabled === true && ["cloudflare", "turnstile"].includes(notice.kind);
     verify.classList.toggle("hidden", !ready);
     if (!ready && Date.now() - (state.chromiumProbeAt || 0) > 30000 && !state.chromiumProbeInFlight) {
       state.chromiumProbeAt = Date.now();
@@ -1815,15 +1815,18 @@ async function capability(url) {
     const request = { json: { url, proxySessionId: session?.id }, timeoutMs: 12000 };
     const primary = await api("/api/browser/capability", { ...request, apiBase: API });
     let result = primary;
-    // Keep clean/verified sites on the primary's Fast Proxy. Consult the
-    // Chromium side lane only when the primary explicitly reports a challenge.
-    if (primary?.challenge) {
+    // Keep clean/verified sites on VeyraServer Fast Proxy. The side lane is
+    // reserved for challenges the primary positively identifies as Cloudflare.
+    if (primary?.cloudflareChallenge === true) {
       try {
         const tab = state.tabs.find(candidate => candidate.view === "page" && hostOf(candidate.url) === host);
         const laneSessionId = tab ? await ensureBrowserLaneSession(tab, url) : "";
         const lane = await api("/api/browser/capability", { json: { url, proxySessionId: laneSessionId || session?.id }, timeoutMs: 12000 });
         if (lane?.mode === "BROWSER_ENGINE") result = lane;
       } catch {}
+    } else if (primary?.mode === "BROWSER_ENGINE") {
+      // Broad "heavy page" hints are not a reason to leave Fast Proxy.
+      result = { ...primary, mode: "FAST_PROXY" };
     }
     const mode = result?.mode || "FAST_PROXY";
     if (typeof primary?.lean === "boolean") state.server.leanMode = primary.lean;
@@ -4208,6 +4211,11 @@ async function handleMessage(e) {
     const u = canonical(d.url); if (!u || t.view !== "page") return;
     if (interceptAccount(u, t.url)) return;
     t.challengeTried ||= new Set();
+
+    if (d.provider !== "cloudflare") {
+      toast("This check was not identified as a Cloudflare challenge. Keeping the page on VeyraServer Fast Proxy.", { kind: "warn", ms: 5000 });
+      return;
+    }
 
     if (CHROMIUM_TRY_DISABLED) { toast("This site wants a security check, which Veyra can't complete through the fast proxy yet. Open it directly or retry through Veyra.", { kind: "warn", ms: 6000 }); return; }
     if (!d.manual && (!d.auto || settings.challengeHandoff === false || t.challengeTried.has(u))) { if (!d.manual) toast("This site wants a security check. Use \u201cVerify in real Chromium\u201d to complete it", { kind: "warn", ms: 5000 }); return; }
