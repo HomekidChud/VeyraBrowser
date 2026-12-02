@@ -3850,7 +3850,7 @@ function openProxiedPopup(sourceTab, d, sourceFrame) {
 function ackEmbedPing(e) {
   const t = tabForSource(e.source);
   if (!t || t.localPage || isRemote(t)) return;
-  try { e.source?.postMessage?.({ type: "veyra:embed-ack" }, API_ORIGIN); } catch {}
+  try { e.source?.postMessage?.({ type: "veyra:embed-ack", linkClick: true }, API_ORIGIN); } catch {}
   if (t.popupOf) relayIntoFrame(t, { type: "veyra:popup-role" });
 }
 

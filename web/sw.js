@@ -1,4 +1,4 @@
-const CACHE = "veyra-browser-shell-v8.49.0-instant";
+const CACHE = "veyra-browser-shell-v8.49.1-linkclick";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./styles/style.css?v=8.48.2-challenge", "./styles/extensions.css?v=8.48.0-ext-panel", "./styles/studio.css?v=3", "./styles/settings-deck.css?v=3", "./styles/velocity.css?v=2", "./styles/search-deck.css?v=17", "./styles/qr-open.css?v=1", "./src/bootstrap.js?v=8.48.2-challenge"];
 
 self.addEventListener("install", event => {
