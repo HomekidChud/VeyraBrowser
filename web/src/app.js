@@ -2405,17 +2405,13 @@ async function refreshRemote(t, loop = false) {
       if (hostOf(s.canonicalUrl || t.url) !== hostOf(t.url)) {
         t.wasVerifying = false;
       } else {
+        // Stay on the streamed page. Handing the tab back to the fast proxy
+        // re-ran the challenge for sites that only pass with a real browser
+        // (chatgpt.com, games) and could loop between the two renderers.
         t.challengeReturned = true;
-        const backUrl = t.url;
-        addLog("info", `Security check completed on ${hostOf(backUrl)}; returning the tab to the browser lane's fast proxy.`);
-        toast("Verification complete — back on the fast proxy", { ms: 4000 });
-        void (async () => {
-          await stopBrowserSession(t);
-          state.capabilityCache.delete(hostOf(backUrl));
-          t.challengeEscalated = false; t.wasVerifying = false;
-          if (state.tabs.includes(t) && t.view === "page") await loadInTab(t, backUrl);
-        })();
-        return;
+        t.challengeEscalated = false; t.wasVerifying = false;
+        addLog("info", `Security check completed on ${hostOf(t.url)}; keeping the Chromium page.`);
+        toast("Verification complete", { ms: 3000 });
       }
     }
     if (activeTab() === t && t.view === "page") {
