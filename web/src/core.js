@@ -229,16 +229,17 @@ export async function api(path, options = {}) {
   const start = performance.now();
   const headers = new Headers(options.headers || {});
   const requestToken = auth.token;
+  const apiBase = options.apiBase || (path.startsWith("/api/browser/") ? BROWSER_API : API);
+  const isolatedBrowserLane = apiBase === BROWSER_API && BROWSER_API !== API;
   headers.set("X-Veyra-Request-ID", requestId);
-  if (requestToken) headers.set("Authorization", `Bearer ${requestToken}`);
-  if (settings.adminToken) headers.set("X-Veyra-Admin-Token", settings.adminToken);
+  if (requestToken && !isolatedBrowserLane) headers.set("Authorization", `Bearer ${requestToken}`);
+  if (settings.adminToken && !isolatedBrowserLane) headers.set("X-Veyra-Admin-Token", settings.adminToken);
   let body = options.body;
   if (options.json !== undefined) { headers.set("content-type", "application/json"); body = JSON.stringify(options.json); }
   try {
     const privateTraffic = INCOGNITO || !auth.user || hooks.isEphemeralSession?.();
     const requestPath = privateTraffic && path.startsWith("/api/search")
       ? `${path}${path.includes("?") ? "&" : "?"}private=1` : path;
-    const apiBase = options.apiBase || (requestPath.startsWith("/api/browser/") ? BROWSER_API : API);
     const response = await rawFetch(apiBase + requestPath, { method, headers, body, signal: controller.signal, credentials: "omit", ...(privateTraffic ? { cache: "no-store" } : {}) });
     apiLastSuccessAt = Date.now();
     const rid = response.headers.get("X-Veyra-Request-ID") || requestId;
@@ -272,8 +273,8 @@ export async function api(path, options = {}) {
     );
   } finally { clearTimeout(timer); detachExternal?.(); }
 }
-export function proxyUrl(url, mode = "view", sid = "", from = "") {
-  const base = API + (mode === "resource" ? "/api/resource?url=" : mode === "download" ? "/api/download?url=" : "/api/view?url=") + encodeURIComponent(url);
+export function proxyUrl(url, mode = "view", sid = "", from = "", apiBase = API) {
+  const base = apiBase + (mode === "resource" ? "/api/resource?url=" : mode === "download" ? "/api/download?url=" : "/api/view?url=") + encodeURIComponent(url);
   const params = [];
   if (sid) params.push(`sid=${encodeURIComponent(sid)}`);
 

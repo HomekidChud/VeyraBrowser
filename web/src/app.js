@@ -1,8 +1,8 @@
 import {
-  API, API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
+  API, BROWSER_API, API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
   settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin,
   engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED
-} from "./core.js?v=8.36.2-main-lane";
+} from "./core.js?v=8.36.3-lane-sessions";
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
@@ -618,6 +618,7 @@ export function closeTab(id, { silent = false } = {}) {
   if (t.view === "page" && t.url) { state.closed.push({ url: t.url, title: t.title, index: idx }); if (state.closed.length > 25) state.closed.shift(); }
   else if (t.view !== "newtab") state.closed.push({ view: t.view, title: t.title, index: idx, section: t.section, ...(t.view === "search" ? { searchQuery: t.searchQuery, searchSource: t.searchSource } : {}) });
   stopSearch(t);
+  void releaseBrowserLaneSession(t);
   teardownTab(t); hooks.dt?.onTabClosed(t);
 
   teardownPopupLinks(t);
@@ -1497,7 +1498,19 @@ function startRemoteFrames(t) {
     $("remoteError").style.display = "none"; $("remoteLoading").style.display = "grid";
     displayedRemote = id;
   }
-  remoteFrames?.start(id, t.sessionId, streamPreset(settings.streamQuality));
+  remoteFrames?.start(id, t.browserLaneSessionId || t.sessionId, streamPreset(settings.streamQuality));
+}
+function tabProxyUrl(tab, url, mode = "view", primarySessionId = "", from = "") {
+  const siteKey = host => String(host || "").split(".").slice(-2).join(".");
+  const laneOwnsTab = !!tab?.browserLaneSessionId && (!tab.browserLaneHost || siteKey(hostOf(tab.url)) === siteKey(tab.browserLaneHost));
+  return proxyUrl(url, mode, laneOwnsTab ? tab.browserLaneSessionId : primarySessionId, from, laneOwnsTab ? BROWSER_API : API);
+}
+function releaseBrowserLaneSession(tab) {
+  const sessionId = tab?.browserLaneSessionId;
+  if (!sessionId) return Promise.resolve();
+  tab.browserLaneSessionId = ""; tab.browserLaneHost = "";
+  const closeSession = () => api(`/api/session/${encodeURIComponent(sessionId)}`, { method: "DELETE", apiBase: BROWSER_API, noFailover: true }).catch(() => {});
+  return (tab.browserSessionId ? stopBrowserSession(tab).catch(() => {}) : Promise.resolve()).then(closeSession);
 }
 function showFrameForTab(t) {
   const remote = isRemote(t);
@@ -1776,6 +1789,20 @@ export async function navigate(url, { tab = null, push = true, pushHist = true, 
   if (push && activeTab() === t) syncRoute();
   await load;
 }
+async function ensureBrowserLaneSession(tab, url) {
+  if (tab.browserLaneSessionId) return tab.browserLaneSessionId;
+  if (!tab.browserLaneSessionPromise) {
+    const pending = api("/api/session", { json: { incognito: !!state.incognito }, apiBase: BROWSER_API, timeoutMs: 20000, noFailover: true })
+      .then(body => {
+        if (typeof body?.sessionId !== "string" || !body.sessionId) throw new ApiError("The browser lane did not return a browsing session.", 0, "API_INVALID_RESPONSE");
+        tab.browserLaneSessionId = body.sessionId;
+        tab.browserLaneHost = hostOf(url);
+        return body.sessionId;
+      }).finally(() => { tab.browserLaneSessionPromise = null; });
+    tab.browserLaneSessionPromise = pending;
+  }
+  return tab.browserLaneSessionPromise;
+}
 async function capability(url) {
   if (settings.runtime === "proxy") return "FAST_PROXY";
   if (settings.runtime === "crawler") return "FAST_PROXY";
@@ -1792,7 +1819,9 @@ async function capability(url) {
     // Chromium side lane only when the primary explicitly reports a challenge.
     if (primary?.challenge) {
       try {
-        const lane = await api("/api/browser/capability", request);
+        const tab = state.tabs.find(candidate => candidate.view === "page" && hostOf(candidate.url) === host);
+        const laneSessionId = tab ? await ensureBrowserLaneSession(tab, url) : "";
+        const lane = await api("/api/browser/capability", { json: { url, proxySessionId: laneSessionId || session?.id }, timeoutMs: 12000 });
         if (lane?.mode === "BROWSER_ENGINE") result = lane;
       } catch {}
     }
@@ -1920,6 +1949,9 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   if (interceptAccount(url, t.url)) return;
   url = normalizeYouTubeUrl(url);
   url = normalizeTikTokNavigation(url);
+  if (t.browserLaneSessionId && t.browserLaneHost && hostOf(url).split(".").slice(-2).join(".") !== t.browserLaneHost.split(".").slice(-2).join(".")) {
+    void releaseBrowserLaneSession(t);
+  }
   resetPlaybackHandoff(t, url);
   const load = t.pageLoad = Symbol();
   dismissChallengeNotice(t.id);
@@ -2015,7 +2047,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
       f.removeAttribute("srcdoc");
       f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
       f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
-      setProxyFrame(f, proxyUrl(targetUrl, "view", sess.id, tab.previousUrl));
+      setProxyFrame(f, tabProxyUrl(tab, targetUrl, "view", sess.id, tab.previousUrl));
       if (activeTab() === tab) showFrameForTab(tab);
     }
     tab.loading = false; clearTimeout(tab.loadGuard);
@@ -2032,7 +2064,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
     t.youtubeEmbed = false;
     f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
     f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
-    setProxyFrame(f, proxyUrl(url, "view", session.id, previousUrl));
+    setProxyFrame(f, tabProxyUrl(t, url, "view", session.id, previousUrl));
     if (activeTab() === t) showFrameForTab(t);
 
     if (isYouTubeUrl(url)) setTimeout(() => {
@@ -2092,7 +2124,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
         f.removeAttribute("srcdoc");
         f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
         f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
-        setProxyFrame(f, proxyUrl(url, "view", session.id, previousUrl));
+        setProxyFrame(f, tabProxyUrl(t, url, "view", session.id, previousUrl));
         if (activeTab() === t) showFrameForTab(t);
       }
       void raceChromium();
@@ -2319,10 +2351,11 @@ async function refreshRemote(t, loop = false) {
       } else {
         t.challengeReturned = true;
         const backUrl = t.url;
-        addLog("info", `Security check completed on ${hostOf(backUrl)}; returning the tab to the fast proxy.`);
+        addLog("info", `Security check completed on ${hostOf(backUrl)}; returning the tab to the browser lane's fast proxy.`);
         toast("Verification complete — back on the fast proxy", { ms: 4000 });
         void (async () => {
           await stopBrowserSession(t);
+          state.capabilityCache.delete(hostOf(backUrl));
           t.challengeEscalated = false; t.wasVerifying = false;
           if (state.tabs.includes(t) && t.view === "page") await loadInTab(t, backUrl);
         })();
@@ -2350,7 +2383,7 @@ async function refreshRemote(t, loop = false) {
       if (state.tabs.includes(t) && t.view === "page" && t.url && t.sessionId && state.session?.id === t.sessionId) {
         const f = getOrCreateFrame(t);
         f.removeAttribute("srcdoc");
-        setFrameSrc(f, proxyUrl(t.url, "view", t.sessionId), t);
+        setFrameSrc(f, tabProxyUrl(t, t.url, "view", t.sessionId), t);
         t.renderWinner = "proxy";
         if (activeTab() === t) showFrameForTab(t);
       } else if (activeTab() === t) {
@@ -2392,7 +2425,9 @@ function startBrowserSession(t, url, options = {}) {
   return task;
 }
 async function openBrowserSession(t, url, { background = false }, current) {
-  const sid = state.session?.id || "";
+  let sid = state.session?.id || "";
+  if (BROWSER_API !== API) sid = await ensureBrowserLaneSession(t, url);
+  if (!current()) return { stale: true };
 
   const browserUrl = url;
   if (t.browserSessionId) {
