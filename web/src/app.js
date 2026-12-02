@@ -1811,6 +1811,8 @@ async function ensureBrowserLaneSession(tab, url) {
   }
   return tab.browserLaneSessionPromise;
 }
+const laneHosts = new Set();
+const leanFor = url => state.server.leanMode && !laneHosts.has(hostOf(url));
 async function capability(url) {
   if (settings.runtime === "proxy") return "FAST_PROXY";
   if (settings.runtime === "crawler") return "FAST_PROXY";
@@ -1825,13 +1827,16 @@ async function capability(url) {
     let result = primary;
     // Keep clean/verified sites on VeyraServer Fast Proxy. The side lane is
     // reserved for challenges the primary positively identifies as Cloudflare.
-    if (primary?.cloudflareChallenge === true) {
+    if (primary?.cloudflareChallenge === true || primary?.challenge === "security-verification") {
       try {
         const tab = state.tabs.find(candidate => candidate.view === "page" && hostOf(candidate.url) === host);
         const laneSessionId = tab ? await ensureBrowserLaneSession(tab, url) : "";
-        const lane = await api("/api/browser/capability", { json: { url, proxySessionId: laneSessionId || session?.id }, timeoutMs: 12000 });
-        if (lane?.mode === "BROWSER_ENGINE") result = lane;
-      } catch {}
+        const askLane = () => api("/api/browser/capability", { json: { url, proxySessionId: laneSessionId || session?.id }, timeoutMs: 45000, apiBase: BROWSER_API });
+        let lane; try { lane = await askLane(); } catch { lane = await askLane(); }
+        // The lane confirmed the challenge, or the primary already did: either way the lane owns this page.
+        result = lane?.mode === "BROWSER_ENGINE" ? lane : { ...primary, mode: "BROWSER_ENGINE" };
+      } catch { result = { ...primary, mode: "BROWSER_ENGINE" }; }
+      if (result.mode === "BROWSER_ENGINE") laneHosts.add(host);
     } else if (primary?.mode === "BROWSER_ENGINE") {
       // Broad "heavy page" hints are not a reason to leave Fast Proxy.
       result = { ...primary, mode: "FAST_PROXY" };
@@ -2142,7 +2147,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
       }
       void raceChromium();
 
-      const softTimeoutMs = state.server.leanMode ? 12000 : 25000;
+      const softTimeoutMs = leanFor(url) ? 12000 : 25000;
       t.loadGuard = setTimeout(() => {
         if (!t.renderWinner && t.url === url && state.tabs.includes(t)) {
           if (!t.browserSessionId) {
@@ -2163,7 +2168,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
 
     await useProxy();
     if (!current()) return;
-    if (state.server.leanMode && !strategy.forceBrowserHost) {
+    if (leanFor(url) && !strategy.forceBrowserHost) {
       scheduleDeferredCrawler(t, url, session, true, 150);
 
       t.combinedGraceTimer = setTimeout(() => {
@@ -2179,10 +2184,10 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
       void raceChromium();
     }
 
-    const combinedSoftMs = state.server.leanMode ? 12000 : Math.max(60000, Number(settings.requestTimeoutMs) || 30000);
+    const combinedSoftMs = leanFor(url) ? 12000 : Math.max(60000, Number(settings.requestTimeoutMs) || 30000);
     t.loadGuard = setTimeout(() => {
       if (!t.renderWinner && t.url === url && state.tabs.includes(t)) {
-        if (!t.browserSessionId && state.server.leanMode) {
+        if (!t.browserSessionId && leanFor(url)) {
           switchToFastProxy(t, url, session, "chromium_timeout");
         } else {
           t.loading = false; if (activeTab() === t) setLoading(false); renderTabsSoon();
@@ -2230,9 +2235,9 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   if (strategy.probe) {
     capability(url).then(mode => {
       if (!current()) return;
-      if (mode === "ACCELERATED_PROXY" && !state.server.leanMode) scheduleDeferredCrawler(t, url, session, true, 150);
+      if (mode === "ACCELERATED_PROXY" && !leanFor(url)) scheduleDeferredCrawler(t, url, session, true, 150);
 
-      else if (mode === "BROWSER_ENGINE" && browserFallbackAllowed() && t.loading && !state.server.leanMode) {
+      else if (mode === "BROWSER_ENGINE" && browserFallbackAllowed() && t.loading) {
         t.loadStrategy = "combined"; t.renderWinner = "";
         void raceChromium();
       }
