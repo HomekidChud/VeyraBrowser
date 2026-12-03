@@ -246,14 +246,24 @@ async function runChecks() {
 async function playSample() {
   const video = $('#sampleVideo');
   if (!video) return;
+  playbackResult = null;
   setResult('videoPlayback', 'pending', 'Waiting for a user-initiated play result…');
   $('#videoState').textContent = 'Starting sample…';
   try {
-    await video.play();
-    if (!video.paused) {
+    const started = eventOutcome(video, ['playing'], ['error'], 8000, () => !video.paused);
+    const playAttempt = video.play().then(() => !video.paused);
+    const didStart = await Promise.race([started, playAttempt]);
+    if (playbackResult?.state === 'fail') return;
+    if (didStart && !video.paused) {
       $('#videoState').textContent = 'Playing — auto-pauses after 3 seconds.';
-      setResult('videoPlayback', 'pass', 'The video entered the playing state after a user click.');
+      playbackResult = { state: 'pass', detail: 'The video entered the playing state after a user click.' };
+      setResult('videoPlayback', 'pass', playbackResult.detail);
       window.setTimeout(() => { if (!video.paused) video.pause(); }, 3000);
+    } else {
+      const detail = 'No playing state arrived within 8 seconds; media source, proxy or codec may be blocking playback.';
+      $('#videoState').textContent = detail;
+      playbackResult = { state: 'fail', detail };
+      setResult('videoPlayback', 'fail', detail);
     }
   } catch (error) {
     const detail = `Playback rejected: ${error.name}${error.message ? ` — ${error.message}` : ''}.`;

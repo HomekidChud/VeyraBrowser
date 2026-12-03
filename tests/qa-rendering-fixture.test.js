@@ -27,6 +27,8 @@ test('every displayed automatic or manual check has a runner result path', () =>
   assert.equal(new Set(ids).size, ids.length, 'check IDs are unique');
   for (const id of ids) assert.ok(script.includes(`'${id}'`) || script.includes(`"${id}"`), `${id} is handled by qa.js`);
   assert.ok(ids.length >= 18, `expected broad coverage, got ${ids.length} checks`);
+  assert.match(script, /eventOutcome\(video, \['playing'\], \['error'\], 8000/);
+  assert.match(script, /No playing state arrived within 8 seconds/);
 });
 
 test('fixture covers its declared assets and intentionally isolates missing or malformed content', () => {
