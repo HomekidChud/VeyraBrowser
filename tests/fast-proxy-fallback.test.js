@@ -33,7 +33,7 @@ assert.match(appSource, /await ensureBrowserLaneSession\(t, url\)/, "challenge b
 assert.match(appSource, /remoteFrames\?\.start\(id, t\.browserLaneSessionId \|\| t\.sessionId/, "remote frame streaming uses the same session owner as the browser lane");
 assert.match(appSource, /laneOwnsTab[\s\S]{0,300}BROWSER_API : API/, "verified challenge tabs return to the owning lane's Fast Proxy");
 assert.match(coreSource, /export function proxyUrl\(url, mode = "view", sid = "", from = "", apiBase = API\)/, "proxy URL generation supports an explicit API origin for lane-owned sessions");
-assert.match(appSource, /if \(strategy\.forceBrowserHost && !\(await serverChromiumAvailable\(\)\)\)\s*\{\s*strategy = \{ \.\.\.strategy, key: "proxy", proxy: true, crawler: false, browser: false, race: false/, "special SPA hosts use the full proxy when server Chromium is disabled");
+assert.doesNotMatch(appSource, /if \(strategy\.forceBrowserHost && !\(await serverChromiumAvailable\(\)\)\)/, "special SPA hosts must not block the first Fast Proxy paint on a Chromium capability preflight");
 assert.match(appSource, /async function routeBrowserRequired\(t, url, key, reason\)/, "browser-required events use the capability-aware fallback");
 assert.match(appSource, /keeping the FAST_PROXY page/, "when Chromium is unavailable the proxy frame is retained");
 assert.match(appSource, /t\.requiresBrowser = false/, "a failed or unavailable browser attempt must not prevent proxy fallback");

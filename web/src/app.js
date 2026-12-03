@@ -2081,10 +2081,6 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   if (trackHistory) recordHistory(record?.kind || "page", url, record?.title || hostOf(url), session.id);
   let strategy = forceBrowser ? { key: "browser", proxy: false, crawler: false, browser: true, race: false }
     : (useMediaProxy || tiktokProxy) ? { key: "proxy", proxy: true, crawler: false, browser: false, race: false } : resolveStrategy(url);
-  if (strategy.forceBrowserHost && !(await serverChromiumAvailable())) {
-    strategy = { ...strategy, key: "proxy", proxy: true, crawler: false, browser: false, race: false, auto: false, forceBrowserHost: false };
-    addLog("info", `${hostOf(url)} will use the full FAST_PROXY page because this server has Chromium disabled.`);
-  }
   if (!current()) return;
   t.loadStrategy = strategy.key;
   t.done = true;
