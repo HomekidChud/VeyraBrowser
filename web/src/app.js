@@ -364,7 +364,7 @@ function renderSplitScreen() {
 function makeTab(extra = {}) {
   return {
     id: "t" + (++state.seq), title: "New tab", favicon: "", url: "", view: "newtab", section: "", history: [], histIndex: -1,
-    jobId: null, done: true, poll: null, loading: false, browserMode: "FAST_PROXY", browserSessionId: "", browserPoll: null, browserStatus: "", requiresBrowser: false, combinedGraceTimer: null, loadStrategy: "auto", renderWinner: "", loadGuard: null, crawlerStartTimer: null, sessionId: "", compatFallbackTried: new Set(), challengeTried: new Set(), challengeEscalated: false, wasVerifying: false, challengeReturned: false,
+    jobId: null, done: true, poll: null, loading: false, browserMode: "FAST_PROXY", browserSessionId: "", browserPoll: null, browserStatus: "", requiresBrowser: false, combinedGraceTimer: null, loadStrategy: "auto", renderWinner: "", loadGuard: null, crawlerStartTimer: null, sessionId: "", compatFallbackTried: new Set(), challengeTried: new Set(), challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false,
     resources: [], links: [], selectedResource: -1, console: [], network: [], zoom: settings.zoomDefault || 1, pinned: false,
     searchQuery: "", searchData: null, searchCorrection: null, calcExpression: "", sourceTabId: null, remoteLogIds: new Set(), openedAt: Date.now(), ...extra
   };
@@ -1916,6 +1916,9 @@ function hostNeedsRealBrowser(url) {
   } catch {}
   return false;
 }
+function isCheckThenProxyHost(url) {
+  try { return /(^|\.)poxel\.io$/i.test(new URL(url).hostname); } catch { return false; }
+}
 function inlineYouTubeAllowed() {
   return mediaDirectAllowed() && settings.youtubeInline !== false;
 }
@@ -2031,7 +2034,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   const resolvedDisplayUrl = suppliedDisplayUrl || t.sourceDisplayAliases.get(url) || (t.url === url ? validateSourceDisplayUrl(t.displayUrl, url, API_ORIGIN) : "");
   if (settings.autoStopPrevious && t.jobId && !t.done) stopJob(t.jobId).catch(() => {});
   if (t.poll) clearInterval(t.poll); t.poll = null; clearTimeout(t.browserPoll); clearTimeout(t.loadGuard); clearTimeout(t.crawlerStartTimer); clearTimeout(t.combinedGraceTimer); t.crawlerStartTimer = null; t.combinedGraceTimer = null;
-  Object.assign(t, { url, displayUrl: resolvedDisplayUrl, view: "page", title: t.title && t.url && hostOf(t.url) === hostOf(url) ? t.title : hostOf(url), jobId: null, done: false, resources: [], links: [], selectedResource: -1, remoteLogIds: new Set(), readerOpen: false, requiresBrowser: false, youtubeEmbed: false, localPage: "", loading: true, browserStatus: "", loadStrategy: settings.runtime || "auto", renderWinner: "", challengeEscalated: false, wasVerifying: false, challengeReturned: false });
+  Object.assign(t, { url, displayUrl: resolvedDisplayUrl, view: "page", title: t.title && t.url && hostOf(t.url) === hostOf(url) ? t.title : hostOf(url), jobId: null, done: false, resources: [], links: [], selectedResource: -1, remoteLogIds: new Set(), readerOpen: false, requiresBrowser: false, youtubeEmbed: false, localPage: "", loading: true, browserStatus: "", loadStrategy: settings.runtime || "auto", renderWinner: "", challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false });
   if (!settings.preserveLog) { t.console = []; t.network = []; }
   rejectTab(t.id); hooks.dt?.onNavigate(t);
   const active = activeTab() === t;
@@ -2461,6 +2464,28 @@ async function refreshRemote(t, loop = false) {
         addLog("info", `Security check completed on ${hostOf(t.url)}; keeping the Chromium page.`);
         toast("Verification complete", { ms: 3000 });
       }
+    }
+    if (isCheckThenProxyHost(t.url) && t.browserSessionId && !t.checkProxyHandoff && s.status === "NORMAL") {
+      // poxel.io needs real Chromium for its bot/verification checks, but its
+      // ordinary document and media should stay on Fast Proxy. Keep the lane
+      // session alive so its verified cookies are available to /api/view.
+      t.checkProxyHandoff = true;
+      const browserId = t.browserSessionId;
+      t.browserSessionId = "";
+      t.browserMode = "FAST_PROXY";
+      t.browserStatus = "CHECK_COMPLETE_PROXY";
+      clearTimeout(t.browserPoll);
+      if (displayedRemote === browserId) clearRemoteSurface();
+      const frame = getOrCreateFrame(t);
+      frame.removeAttribute("srcdoc");
+      frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+      frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+      setFrameSrc(frame, tabProxyUrl(t, t.url, "view", t.sessionId), t);
+      t.renderWinner = "proxy";
+      t.loading = false;
+      if (activeTab() === t) { showFrameForTab(t); setLoading(false); }
+      api(`/api/browser/session/${encodeURIComponent(browserId)}`, { method: "DELETE", timeoutMs: 5000 }).catch(() => {});
+      addLog("info", `Chromium verification completed for ${hostOf(t.url)}; continuing through FAST_PROXY.`);
     }
     if (activeTab() === t && t.view === "page") {
       setLoading(false); updateAddress(); updateIdentity();
