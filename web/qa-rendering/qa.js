@@ -152,7 +152,12 @@ function bindInteractions() {
   $('#remoteImage')?.addEventListener('load', () => { $('#remoteImageState').textContent = `${$('#remoteImage').naturalWidth} × ${$('#remoteImage').naturalHeight} loaded`; });
   $('#remoteImage')?.addEventListener('error', () => { $('#remoteImageState').textContent = 'Remote image blocked or unavailable'; });
   $('#missingImage')?.addEventListener('error', () => { setResult('brokenAsset', 'pass', 'Expected 404 was isolated; the fixture page remains usable.'); });
-  $('#externalFrame')?.addEventListener('load', () => { iframeLoaded = true; setResult('iframe', 'pass', 'The cross-origin frame emitted a load event.'); });
+  $('#externalFrame')?.addEventListener('load', () => {
+    const frame = $('#externalFrame');
+    if (!frame || frame.getAttribute('src') === 'about:blank') return;
+    iframeLoaded = true;
+    setResult('iframe', 'pass', 'The cross-origin frame emitted a load event.');
+  });
   window.addEventListener('popstate', event => {
     if (event.state?.veyraQa || location.search.includes('qa-history=')) $('#historyLabel').textContent = 'popstate received — browser Back changed the local history entry.';
   });
@@ -198,7 +203,7 @@ async function runChecks() {
   setResult('form', formOk ? 'pass' : 'fail', formOk ? 'Required input validated and submit stayed local.' : 'Form validation or local submit handler failed.');
 
   const frameOk = await eventOutcome($('#externalFrame'), ['load'], ['error'], 7000, () => iframeLoaded);
-  if (!frameOk) setResult('iframe', 'note', 'The external frame did not emit a load event before timeout; proxy/CSP blocking is possible.');
+  setResult('iframe', frameOk ? 'pass' : 'note', frameOk ? 'The cross-origin frame emitted a load event.' : 'The external frame did not emit a load event before timeout; proxy/CSP blocking is possible.');
 
   const video = $('#sampleVideo');
   const mp4 = video.canPlayType('video/mp4; codecs="avc1.42E01E"');
@@ -277,10 +282,13 @@ function drawInitialCanvas() { drawCanvas(); }
 $('#sampleVideo')?.load();
 bindInteractions();
 drawInitialCanvas();
-$('#externalFrame')?.setAttribute('src', 'https://example.org/');
 window.setTimeout(() => {
   hydrationComplete = true;
   const target = $('#hydratedContent');
   if (target) { target.textContent = `Hydrated after 700ms · ${new Date().toLocaleTimeString()}`; target.classList.add('hydrated'); }
 }, 700);
-window.addEventListener('load', () => { void runChecks(); }, { once: true });
+window.addEventListener('load', () => {
+  iframeLoaded = false;
+  $('#externalFrame')?.setAttribute('src', 'https://example.org/');
+  void runChecks();
+}, { once: true });
