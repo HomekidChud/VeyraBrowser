@@ -44,6 +44,7 @@ import { nowGameMarkup, nowGameUrl } from "./game-launch.js?v=2";
 import { mountTikTokPlayer, resolveSharedTikTokPost, tiktokTarget, tiktokPlayerPage, normalizeTikTokNavigation } from "./tiktok.js?v=9";
 import { DIRECT_SITE_NOTICE, SLOW_PROXY_NOTICE, originalSiteUrl, proxyStatusNotice, siteLoadErrorMarkup } from "./site-recovery.js?v=3";
 import { isXnxxVideoPage } from "./video-routing.js?v=1";
+import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
 
 const oldBookmarks = load("veyra-bookmarks", []);
 export const state = {
@@ -2385,6 +2386,49 @@ async function stopJob(id) { try { await api(`/api/crawl/${encodeURIComponent(id
 async function loadResources(t) { if (!t?.jobId) return; try { const b = await api(`/api/crawl/${encodeURIComponent(t.jobId)}/resources`); t.resources = b.resources || []; if (activeTab()?.view === "resources") renderResources(); } catch {} }
 async function loadLinks(t) { if (!t?.jobId) return; try { const b = await api(`/api/crawl/${encodeURIComponent(t.jobId)}/links?offset=0&limit=2000`); t.links = b.links || []; if (activeTab()?.view === "links") renderLinks(); } catch {} }
 
+async function recoverExpiredBrowserLaneSession(t, expectedId) {
+  if (t.browserLaneRecoveryPromise) return t.browserLaneRecoveryPromise;
+  if (t.browserSessionId !== expectedId || activeTab() !== t || !canRecoverExpiredBrowserLane(t, state.session)) return false;
+  const url = t.url;
+  const current = () => state.tabs.includes(t) && activeTab() === t && t.view === "page" && !document.hidden && t.url === url;
+  remoteFrames?.stop();
+  t.browserSessionId = "";
+  t.browserLaneSessionId = "";
+  t.browserLaneHost = "";
+  t.browserMode = "FAST_PROXY";
+  t.browserStatus = "BROWSER_LOST";
+  if (displayedRemote === expectedId) clearRemoteSurface();
+  const work = (async () => {
+    try {
+      addLog("info", `Refreshing the Chromium lane session for ${hostOf(url)} while the primary Veyra session is still active.`);
+      const result = await openBrowserSession(t, url, { background: true }, current);
+      if (!result?.ok || !current() || !t.browserSessionId) {
+        if (current()) {
+          const error = $("remoteError"), text = $("remoteErrorText"), loading = $("remoteLoading");
+          if (text) text.textContent = "The Chromium lane session expired and could not be restarted. Renew or restart the Veyra session, then reload this page.";
+          if (error) error.style.display = "grid";
+          if (loading) loading.style.display = "none";
+        }
+        return false;
+      }
+      showFrameForTab(t);
+      return true;
+    } catch (error) {
+      addLog("warn", `Chromium lane session recovery failed: ${error.message}`);
+      if (current()) {
+        const panel = $("remoteError"), text = $("remoteErrorText"), loading = $("remoteLoading");
+        if (text) text.textContent = "The Chromium lane session expired and could not be restarted. Renew or restart the Veyra session, then reload this page.";
+        if (panel) panel.style.display = "grid";
+        if (loading) loading.style.display = "none";
+      }
+      return false;
+    }
+  })();
+  t.browserLaneRecoveryPromise = work;
+  try { return await work; }
+  finally { if (t.browserLaneRecoveryPromise === work) t.browserLaneRecoveryPromise = null; }
+}
+
 async function refreshRemote(t, loop = false) {
   if (!t?.browserSessionId || activeTab() !== t || t.view !== "page" || document.hidden) return;
   const expectedId = t.browserSessionId;
@@ -2430,6 +2474,16 @@ async function refreshRemote(t, loop = false) {
     }
     renderTabsSoon();
   } catch (e) {
+    if (e.code === "SESSION_EXPIRED" && t.browserLaneSessionId) {
+      if (await recoverExpiredBrowserLaneSession(t, expectedId)) return;
+      if (t.browserSessionId === expectedId && activeTab() === t) {
+        const panel = $("remoteError"), text = $("remoteErrorText"), loading = $("remoteLoading");
+        if (text) text.textContent = "The Veyra session expired. Renew or restart it to continue using Chromium.";
+        if (panel) panel.style.display = "grid";
+        if (loading) loading.style.display = "none";
+      }
+      return;
+    }
     if (e.code === "BROWSER_SESSION_NOT_FOUND") {
       if (t.browserSessionId !== expectedId) return;
       t.browserSessionId = "";
