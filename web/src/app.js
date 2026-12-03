@@ -4393,7 +4393,11 @@ async function handleMessage(e) {
       return;
     }
     const sourceDisplayUrl = validateSourceDisplayUrl(d.veyraSourceUri, target, API_ORIGIN);
-    if (d.title) t.title = String(d.title).slice(0, 200); if (d.favicon) t.favicon = canonical(d.favicon) || "";
+    let fromRootMessage = false; try { fromRootMessage = frameFor(t)?.contentWindow === e.source; } catch {}
+    if (fromRootMessage) {
+      if (d.title) t.title = String(d.title).slice(0, 200);
+      if (d.favicon) t.favicon = canonical(d.favicon) || "";
+    }
     if (String(d.source).startsWith("history.")) {
 
       const fromRootFrame = (() => { try { return frameFor(t)?.contentWindow === e.source; } catch { return false; } })();
