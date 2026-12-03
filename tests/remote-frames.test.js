@@ -35,6 +35,28 @@ test("a burst keeps only the latest queued picture, and stop releases pending wo
   assert.deepEqual(drawn, [4]);
 });
 
+test("a newer frame arriving during decode closes the obsolete bitmap before paint", async () => {
+  const decoded = [], drawn = [], released = [], paints = [];
+  const pause = () => new Promise(resolve => setImmediate(resolve));
+  const pump = latestFramePump({
+    decode: n => new Promise(resolve => decoded.push([n, () => resolve({ n, close: () => released.push(n) })])),
+    draw: bitmap => drawn.push(bitmap.n),
+    requestPaint: fn => { paints.push(fn); return paints.length; },
+    cancelPaint: () => {}
+  });
+  pump.push(1);
+  pump.push(2);
+  decoded[0][1]();
+  await pause();
+  assert.deepEqual(released, [1]);
+  assert.deepEqual(decoded.map(([n]) => n), [1, 2]);
+  decoded[1][1]();
+  await pause();
+  paints.at(-1)();
+  assert.deepEqual(drawn, [2]);
+  pump.stop();
+});
+
 test("connection check uses non-cacheable HTTP round trips and reports missing data explicitly", async () => {
   let now = 0;
   const times = [51, 27, 36];

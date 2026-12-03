@@ -68,6 +68,7 @@ export function latestFramePump({ decode, draw, requestPaint, cancelPaint, faile
     try {
       const bitmap = await decode(bytes);
       if (done) { bitmap.close?.(); return; }
+      if (waiting) { bitmap.close?.(); return; }
       ready?.close?.();
       ready = bitmap;
       if (paint === null) paint = requestPaint(() => {

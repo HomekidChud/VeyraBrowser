@@ -1372,6 +1372,7 @@ function detectBlankProxyPage(t) {
 }
 let displayedRemote = "";
 let remoteFrames;
+let invalidateRemoteSurfaceTransform = () => {};
 function clearRemoteSurface() {
   remoteFrames?.stop();
   displayedRemote = "";
@@ -1397,8 +1398,8 @@ function ensureRemoteSurface() {
     draw(picture) {
       if (!ctx || !displayedRemote) return;
       const w = picture.naturalWidth || picture.width, h = picture.naturalHeight || picture.height;
-      if (img.width !== w) img.width = w;
-      if (img.height !== h) img.height = h;
+      if (img.width !== w) { img.width = w; invalidateSurfaceTransform(); }
+      if (img.height !== h) { img.height = h; invalidateSurfaceTransform(); }
       ctx.drawImage(picture, 0, 0);
       img.style.visibility = "visible";
       loading.style.display = "none";
@@ -1411,30 +1412,31 @@ function ensureRemoteSurface() {
   });
 
   const VW = 1365, VH = 820;
-
-  const pos = e => {
+  let surfaceTransform = null;
+  const invalidateSurfaceTransform = () => { surfaceTransform = null; };
+  invalidateRemoteSurfaceTransform = invalidateSurfaceTransform;
+  const getSurfaceTransform = () => {
     const r = img.getBoundingClientRect();
-    const containerAspect = r.width / r.height;
     const imageAspect = img.width > 1 && img.height > 1 ? img.width / img.height : VW / VH;
+    if (surfaceTransform && surfaceTransform.left === r.left && surfaceTransform.top === r.top && surfaceTransform.width === r.width && surfaceTransform.height === r.height && surfaceTransform.imageAspect === imageAspect) return surfaceTransform;
+    const containerAspect = r.width / r.height;
     let imgW, imgH, offsetX, offsetY;
     if (containerAspect > imageAspect) {
-
-      imgH = r.height;
-      imgW = r.height * imageAspect;
-      offsetX = (r.width - imgW) / 2;
-      offsetY = 0;
+      imgH = r.height; imgW = r.height * imageAspect; offsetX = (r.width - imgW) / 2; offsetY = 0;
     } else {
-
-      imgW = r.width;
-      imgH = r.width / imageAspect;
-      offsetX = 0;
-      offsetY = (r.height - imgH) / 2;
+      imgW = r.width; imgH = r.width / imageAspect; offsetX = 0; offsetY = (r.height - imgH) / 2;
     }
-    const px = e.clientX - r.left - offsetX;
-    const py = e.clientY - r.top - offsetY;
+    return surfaceTransform = { left: r.left, top: r.top, width: r.width, height: r.height, imageAspect, imgW, imgH, offsetX, offsetY };
+  };
+  window.addEventListener("resize", invalidateSurfaceTransform, { passive: true });
+
+  const pos = e => {
+    const transform = getSurfaceTransform();
+    const px = e.clientX - transform.left - transform.offsetX;
+    const py = e.clientY - transform.top - transform.offsetY;
     return {
-      x: Math.max(0, Math.min(VW, px * VW / imgW)),
-      y: Math.max(0, Math.min(VH, py * VH / imgH)),
+      x: Math.max(0, Math.min(VW, px * VW / transform.imgW)),
+      y: Math.max(0, Math.min(VH, py * VH / transform.imgH))
     };
   };
 
@@ -1487,8 +1489,22 @@ function ensureRemoteSurface() {
       if (next?.id === displayedRemote && displayedRemote) send({ type: "wheel", deltaX: next.x, deltaY: next.y });
     });
   }, { passive: false });
-  img.addEventListener("mousemove", e => { hooks.dt?.hoverRemote(pos(e)); const c = $("remoteCursor"); if (c) { const p = pos(e); const r = img.getBoundingClientRect(); const containerAspect = r.width / r.height; const imageAspect = VW / VH; let imgW, imgH, offsetX, offsetY; if (containerAspect > imageAspect) { imgH = r.height; imgW = r.height * imageAspect; offsetX = (r.width - imgW) / 2; offsetY = 0; } else { imgW = r.width; imgH = r.width / imageAspect; offsetX = 0; offsetY = (r.height - imgH) / 2; } c.style.left = (offsetX + p.x * imgW / VW) + "px"; c.style.top = (offsetY + p.y * imgH / VH) + "px"; c.style.opacity = "0.7"; } });
-  img.addEventListener("mouseleave", () => { const c = $("remoteCursor"); if (c) c.style.opacity = "0"; });
+  let cursorPoint = null, cursorPaint = null;
+  img.addEventListener("mousemove", e => {
+    const p = pos(e); hooks.dt?.hoverRemote(p);
+    const c = $("remoteCursor"); if (!c) return;
+    const transform = getSurfaceTransform();
+    cursorPoint = { p, transform };
+    if (cursorPaint === null) cursorPaint = requestAnimationFrame(() => {
+      cursorPaint = null;
+      if (!cursorPoint) return;
+      const { p: point, transform: fit } = cursorPoint;
+      c.style.left = (fit.offsetX + point.x * fit.imgW / VW) + "px";
+      c.style.top = (fit.offsetY + point.y * fit.imgH / VH) + "px";
+      c.style.opacity = "0.7";
+    });
+  });
+  img.addEventListener("mouseleave", () => { cursorPoint = null; const c = $("remoteCursor"); if (c) c.style.opacity = "0"; });
   v.addEventListener("keydown", e => {
     if (e.key === "F12" || e.target !== v || e.isComposing || e.key === "Dead" || e.key === "Process") return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") return;
@@ -1510,6 +1526,7 @@ function startRemoteFrames(t) {
   $("remoteSurface")?.classList.add("frame-active");
   if (displayedRemote !== id) {
     $("remoteImg").width = 1; $("remoteImg").height = 1; $("remoteImg").style.visibility = "hidden";
+    invalidateRemoteSurfaceTransform();
     $("remoteError").style.display = "none"; $("remoteLoading").style.display = "grid";
     displayedRemote = id;
   }
