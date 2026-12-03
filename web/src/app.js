@@ -50,14 +50,14 @@ const oldBookmarks = load("veyra-bookmarks", []);
 export const state = {
   tabs: [], activeId: null, seq: 0, closed: [],
   bookmarks: (Array.isArray(oldBookmarks) ? oldBookmarks : []).map(b => typeof b === "string" ? { id: uid(), url: b, title: hostOf(b) || b, time: Date.now() } : b).filter(b => b && b.url),
-  history: auth.user ? load("veyra-history", []).filter(x => x && typeof x === "object") : [],
-  downloads: auth.user ? load("veyra-downloads", []).filter(x => x && typeof x === "object") : [],
+  history: !INCOGNITO ? load("veyra-history", []).filter(x => x && typeof x === "object") : [],
+  downloads: !INCOGNITO ? load("veyra-downloads", []).filter(x => x && typeof x === "object") : [],
   downloadControllers: new Map(),
   session: null, sessionTimer: null, sessionHeartbeat: null, lastUserActivity: Date.now(), sessionWarned: {}, sessionEnding: false, serverLimitMs: 120000, capabilityCache: new Map(),
   vpn: { status: null, connected: false, profile: null },
   incognito: INCOGNITO, server: { leanMode: false, chromiumEnabled: null, version: "", checked: false }, sessionPromise: null,
 
-  tabGroups: auth.user ? load("veyra-tab-groups", []) : [],
+  tabGroups: !INCOGNITO ? load("veyra-tab-groups", []) : [],
 
   splitScreen: { active: false, leftTabId: null, rightTabId: null },
   historyRenderLimit: 600
@@ -83,9 +83,9 @@ const INTERNAL = {
 };
 const ephemeralSession = () => INCOGNITO || !auth.user || !!state.session?.ephemeral;
 hooks.isEphemeralSession = ephemeralSession;
-const saveHistory = () => { if (!ephemeralSession()) save("veyra-history", state.history.slice(0, settings.historyMax || 1000)); };
-const saveDownloads = () => { if (!ephemeralSession()) save("veyra-downloads", state.downloads.slice(0, settings.downloadsMax || 200)); };
-const saveBookmarks = () => { save("veyra-bookmarks", state.bookmarks); hooks.scheduleSync?.(); };
+const saveHistory = () => { if (!INCOGNITO) save("veyra-history", state.history.slice(0, settings.historyMax || 1000)); };
+const saveDownloads = () => { if (!INCOGNITO) save("veyra-downloads", state.downloads.slice(0, settings.downloadsMax || 200)); };
+const saveBookmarks = () => { if (!INCOGNITO) save("veyra-bookmarks", state.bookmarks); hooks.scheduleSync?.(); };
 const GITHUB_BOOKMARK_SEEDED = "veyra-github-signup-bookmark-seeded";
 if (!INCOGNITO && !load(GITHUB_BOOKMARK_SEEDED, false)) {
   const bookmarks = withGitHubSignupBookmark(state.bookmarks);
@@ -95,7 +95,7 @@ if (!INCOGNITO && !load(GITHUB_BOOKMARK_SEEDED, false)) {
   }
   save(GITHUB_BOOKMARK_SEEDED, true);
 }
-const saveTabGroups = () => { if (!ephemeralSession()) save("veyra-tab-groups", state.tabGroups); };
+const saveTabGroups = () => { if (!INCOGNITO) save("veyra-tab-groups", state.tabGroups); };
 
 function persistTabGroups() {
   saveTabGroups();
@@ -104,7 +104,7 @@ function persistTabGroups() {
 
 let lastSavedTabState = "";
 function persistTabState() {
-  if (ephemeralSession()) return;
+  if (INCOGNITO) return;
   const pageTabs = state.tabs.filter(t => t.view === "page" && t.url);
   const keepNewTab = state.tabs.length === 1 && state.tabs[0].view === "newtab";
   const tabs = (keepNewTab ? [state.tabs[0]] : pageTabs).map(t => ({
@@ -117,7 +117,7 @@ function persistTabState() {
   save("veyra-tab-state", { ...snapshot, savedAt: Date.now() });
 }
 function restoreTabState() {
-  if (ephemeralSession()) return false;
+  if (INCOGNITO) return false;
   const snap = load("veyra-tab-state", null);
   if (!snap || !Array.isArray(snap.tabs) || !snap.tabs.length) return false;
   if (snap.tabs.length === 1 && snap.tabs[0].view === "newtab") return false;
@@ -1607,7 +1607,7 @@ function adoptSession(body, resumed = false) {
   const limit = Number(body.timeLimitMs) || 0;
   state.serverLimitMs = limit;
   state.session = { id: body.sessionId, startedAt: body.createdAt ? Date.parse(body.createdAt) : Date.now(), limitMs: limit, expiresAt: limit ? Date.now() + Number(body.remainingMs ?? limit) : Infinity, ephemeral: INCOGNITO || body.guest === true || !auth.user, controller: new AbortController() };
-  if (!ephemeralSession()) save("veyra-live-session", { id: body.sessionId, startedAt: state.session.startedAt });
+  if (!INCOGNITO && auth.user) save("veyra-live-session", { id: body.sessionId, startedAt: state.session.startedAt });
   state.lastUserActivity = Date.now(); state.sessionWarned = {};
   addLog("info", `Session ${body.sessionId.slice(0, 8)} ${resumed ? "revisited" : "started"}${limit ? ` (${fmtClock(Number(body.remainingMs ?? limit))} remaining)` : ""}.`);
   startSessionTimer(); startSessionHeartbeat();
@@ -1641,7 +1641,7 @@ function startSessionHeartbeat() {
 }
 function markUserActivity() { state.lastUserActivity = Date.now(); }
 async function revisitSavedSession() {
-  if (ephemeralSession()) return false;
+  if (INCOGNITO || !auth.user) return false;
   const saved = load("veyra-live-session", null);
   if (!saved?.id) return false;
   let body;
@@ -1694,7 +1694,7 @@ function tickSession() {
 }
 export async function endSession(reason = "timer") {
   const s = state.session; if (!s || state.sessionEnding) return;
-  const ephemeral = ephemeralSession();
+  const ephemeral = INCOGNITO;
   state.sessionEnding = true;
   try {
 
@@ -4561,7 +4561,7 @@ hooks.B = B;
 function applyStartup(params) {
   if (currentRoute() !== "/browse" || params.get("url") || params.get("q") || location.hash) return;
   if (settings.startup === "url" && settings.startupUrl) { go(settings.startupUrl, { tab: activeTab(), push: false }); return; }
-  if (!ephemeralSession() && settings.startup === "continue") {
+  if (!INCOGNITO && settings.startup === "continue") {
     const urls = load("veyra-last-tabs", []).filter(u => /^https?:/.test(u));
     const first = urls.shift(); if (first) go(first, { tab: activeTab(), push: false });
 
@@ -4570,7 +4570,7 @@ function applyStartup(params) {
 }
 let lastStartupSnapshot;
 setInterval(() => {
-  if (document.hidden || ephemeralSession() || settings.startup !== "continue") return;
+  if (document.hidden || INCOGNITO || settings.startup !== "continue") return;
   const urls = state.tabs.filter(t => t.view === "page" && t.url).map(t => t.url);
   const snapshot = JSON.stringify(urls);
   if (snapshot !== lastStartupSnapshot) { lastStartupSnapshot = snapshot; save("veyra-last-tabs", urls); }

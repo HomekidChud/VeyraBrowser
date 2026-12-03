@@ -69,16 +69,34 @@ export const INCOGNITO = (() => {
 const EPHEMERAL_KEYS = new Set([
   "veyra-history", "veyra-downloads", "veyra-last-tabs", "veyra-auth", "veyra-notes",
   "veyra-settings", "veyra-bookmarks", "veyra-extensions", "veyra-dev-extensions",
-  "veyra-tab-groups", "veyra-live-session", ...STUDIO_LOCAL_KEYS
+  "veyra-tab-groups", "veyra-tab-state", "veyra-live-session", ...STUDIO_LOCAL_KEYS
 ]);
+// Guest data is durable in this browser session, but must never share a
+// namespace with another guest or with an account. sessionStorage gives each
+// browser tab its own guest profile while surviving reloads in that tab.
+const GUEST_KEYS = new Set([...EPHEMERAL_KEYS].filter(key => key !== "veyra-auth"));
+function guestProfileId() {
+  try {
+    let id = sessionStorage.getItem("veyra-guest-profile-id");
+    if (!id) { id = uid(); sessionStorage.setItem("veyra-guest-profile-id", id); }
+    return id;
+  } catch { return "fallback"; }
+}
+const guestScope = `veyra-guest:${guestProfileId()}:`;
 const memoryStore = new Map();
 const ephemeral = key => INCOGNITO && EPHEMERAL_KEYS.has(key);
+let storageScope = "guest";
+try {
+  const rawAuth = localStorage.getItem("veyra-auth");
+  storageScope = rawAuth && safeJsonParse(rawAuth, null)?.user ? "account" : "guest";
+} catch {}
+function storageKey(key) { return storageScope === "guest" && GUEST_KEYS.has(key) ? guestScope + key : key; }
 export function load(key, fallback) {
   if (ephemeral(key)) return memoryStore.has(key) ? safeJsonParse(memoryStore.get(key), fallback) : fallback;
-  try { const raw = localStorage.getItem(key); return raw == null ? fallback : safeJsonParse(raw, fallback); } catch { return fallback; }
+  try { const raw = localStorage.getItem(storageKey(key)); return raw == null ? fallback : safeJsonParse(raw, fallback); } catch { return fallback; }
 }
-export function save(key, value) { if (ephemeral(key)) { memoryStore.set(key, JSON.stringify(value)); return; } try { localStorage.setItem(key, JSON.stringify(value)); } catch {} }
-export function remove(key) { if (ephemeral(key)) { memoryStore.delete(key); return; } try { localStorage.removeItem(key); } catch {} }
+export function save(key, value) { if (ephemeral(key)) { memoryStore.set(key, JSON.stringify(value)); return; } try { localStorage.setItem(storageKey(key), JSON.stringify(value)); } catch {} }
+export function remove(key) { if (ephemeral(key)) { memoryStore.delete(key); return; } try { localStorage.removeItem(storageKey(key)); } catch {} }
 export function esc(s) { return String(s ?? "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])); }
 export function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } }
 export function pathOf(u) { try { const x = new URL(u); return (x.pathname || "/") + (x.search || "") + (x.hash || ""); } catch { return String(u || ""); } }
@@ -186,8 +204,10 @@ export function engineUrl(q) {
 
 const readSessionAuth = () => load("veyra-auth", null);
 export const auth = { token: readSessionAuth()?.token || "", user: readSessionAuth()?.user || null, admin: false, config: null };
+storageScope = auth.user ? "account" : "guest";
 export function setAuth(token, user) {
   auth.token = token || ""; auth.user = user || null;
+  storageScope = auth.user ? "account" : "guest";
   if (token) save("veyra-auth", { token, user });
   else remove("veyra-auth");
   hooks.onAuthChanged?.();

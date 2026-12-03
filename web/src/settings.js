@@ -49,7 +49,7 @@ const radios = (key, opts) => `<div class="radio-list">${opts.map(([v, l, s]) =>
 const section = (id, title, desc, body) => `<section class="s-section" id="s-${id}" data-section="${id}"><h2>${esc(title)}</h2>${desc ? `<p class="muted">${esc(desc)}</p>` : ""}<div class="s-card">${body}</div></section>`;
 
 function accountSection() {
-  if (!auth.user) return section("account", "You and Veyra", "Sign in to sync settings, bookmarks, extensions and notes across devices.",
+  if (!auth.user) return section("account", "You and Veyra", "Guest settings, bookmarks, history and tabs stay on this browser. Sign in to sync them across devices.",
     row("Not signed in", "You are browsing as a guest. Everything stays in this browser.", `<button class="btn" data-act="signin">Sign in</button><button class="btn primary" data-act="signup">Create account</button>`)
     );
   const u = auth.user;
@@ -107,7 +107,7 @@ function sessionsSection() {
     ${row("Session time limit", lim ? `Set by the server: sessions end after ${fmtClock(lim)} and are deleted.` : "The server did not report a limit.", `<span class="chip">${lim ? fmtClock(lim) : "—"}</span>`)}
     ${row("Current session", s ? `ID ${esc(s.id.slice(0, 8))}… · started ${new Date(s.startedAt).toLocaleTimeString()}` : "No active session. One starts when you open a page.", `<span class="chip" id="setSessLeft">${s ? Number.isFinite(left) ? fmtClock(left) + " left" : "No time limit" : "Idle"}</span>${s ? `<button class="btn danger" data-act="endSession">End session now</button>` : ""}`)}
     ${toggle("sessionWarnings", "Warn before a session ends", "Shows a warning 30 and 10 seconds before the limit.")}
-    ${toggle("autoRestartSession", "Start a new session automatically", "When a signed-in, non-incognito session ends, reopen its tabs in a fresh session. Guest and incognito tabs aren’t restored.")}
+    ${toggle("autoRestartSession", "Start a new session automatically", "When a session ends, reopen its tabs in a fresh session. Incognito tabs aren’t restored.")}
     ${row("Sign-in method", "Compatible sites use this Fast Proxy session. Google and GitHub account pages offer a direct browser tab instead. No login session is copied back into Veyra.", `<span class="chip">Site dependent</span>`)}
     ${toggle("clearHistoryOnSessionEnd", "Clear local history when a session ends", "Server session cookies are always deleted when the session closes.")}`);
 }

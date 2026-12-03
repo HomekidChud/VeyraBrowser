@@ -35,7 +35,10 @@ for (const key of ["veyra-history", "veyra-downloads", "veyra-last-tabs", "veyra
   assert.ok(core.includes(`"${key}"`), `ephemeral key set must include ${key}`);
 }
 assert.match(app, /const ephemeralSession = \(\) => INCOGNITO \|\| !auth\.user/);
-assert.match(app, /if \(ephemeralSession\(\)\) return false;/, "guest sessions cannot restore tabs");
+assert.match(app, /history: !INCOGNITO \? load\("veyra-history"/, "ordinary guests load their saved history");
+assert.match(app, /if \(INCOGNITO\) return false;/, "incognito sessions cannot restore tabs");
+assert.match(core, /const guestScope = `veyra-guest:\$\{guestProfileId\(\)\}:`/, "guest data uses an isolated profile namespace");
+assert.match(core, /function storageKey\(key\) \{ return storageScope === "guest" && GUEST_KEYS\.has\(key\)/, "guest storage keys are scoped independently");
 assert.match(app, /display-capture 'none'; fullscreen 'none'; picture-in-picture 'none'/);
 assert.match(ui, /cover\.showModal\(\)/);
 assert.match(ui, /cover\.addEventListener\("cancel", event => event\.preventDefault\(\)\)/);

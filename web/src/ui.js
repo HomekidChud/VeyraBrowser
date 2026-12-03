@@ -709,7 +709,7 @@ function openProfilePop() {
     return;
   }
   if (!auth.user) {
-    pop(`<h4>You're browsing as a guest</h4><p class="pop-sub">Sign in to sync settings, bookmarks, shortcuts, new tab tiles and extensions.</p><div style="display:flex;gap:8px"><button class="btn primary sm" id="ppIn">Sign in</button><button class="btn ghost sm" id="ppUp">Create account</button></div>`, $("profileBtn"), p => { p.querySelector("#ppIn").onclick = () => { closeFloating(); openAuth("login"); }; p.querySelector("#ppUp").onclick = () => { closeFloating(); openAuth("signup"); }; });
+  pop(`<h4>You're browsing as a guest</h4><p class="pop-sub">This guest profile keeps its settings, bookmarks, history and tabs on this browser. Sign in to sync them across devices.</p><div style="display:flex;gap:8px"><button class="btn primary sm" id="ppIn">Sign in</button><button class="btn ghost sm" id="ppUp">Create account</button></div>`, $("profileBtn"), p => { p.querySelector("#ppIn").onclick = () => { closeFloating(); openAuth("login"); }; p.querySelector("#ppUp").onclick = () => { closeFloating(); openAuth("signup"); }; });
     return;
   }
   pop(`<div class="menu-head" style="padding:0 0 10px"><span class="avatar signed">${esc(initials())}</span><div><b>${esc(auth.user.name || "Veyra user")}</b><span>${esc(auth.user.email)}${isAdmin() ? " · admin" : ""}</span></div></div>

@@ -10,7 +10,7 @@ const files = {
 const lines = f => f.split("\n");
 
 const app = files.app;
-assert.match(app, /tabGroups:\s*auth\.user \? load\("veyra-tab-groups",\s*\[\]\) : \[\]/, "load saved tab groups only for signed-in users");
+assert.match(app, /tabGroups:\s*!INCOGNITO \? load\("veyra-tab-groups",\s*\[\]\) : \[\]/, "load saved tab groups for ordinary guests and signed-in users");
 
 for (const [name, fn] of [
   ["assignTabToGroup", "export function assignTabToGroup"],
@@ -53,6 +53,6 @@ assert.match(bootBody, /restoreTabState\(\)/, "boot() must call restoreTabState(
 
 assert.ok(!/const t = makeTab\(\); state\.tabs\.push\(t\)/.test(bootBody.slice(bootBody.indexOf("const handoff"))), "handoff branch must reuse the restored active tab");
 
-assert.match(files.core, /"veyra-tab-groups",\s*"veyra-live-session"/, "tab groups must stay persistent (not ephemeral)");
+assert.match(files.core, /"veyra-tab-groups",\s*"veyra-tab-state",\s*"veyra-live-session"/, "tab groups and tab state must stay persistent outside incognito");
 
 console.log("tab-groups-history.test.js — all assertions passed");
