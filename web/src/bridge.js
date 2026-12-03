@@ -1,4 +1,4 @@
-import { api, API_ORIGIN, uid } from "./core.js?v=8.36.1-resilience";
+import { api, API_ORIGIN, uid } from "./core.js?v=8.50.1-core-singleton";
 
 const pending = new Map();
 const listeners = new Set();
