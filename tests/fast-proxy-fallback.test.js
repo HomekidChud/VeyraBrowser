@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { isXnxxVideoPage } from "../web/src/video-routing.js";
 
 const appSource = fs.readFileSync(new URL("../web/src/app.js", import.meta.url), "utf8");
 const coreSource = fs.readFileSync(new URL("../web/src/core.js", import.meta.url), "utf8");
 const bootSource = fs.readFileSync(new URL("../web/config/boot.json", import.meta.url), "utf8");
 const chromiumSource = fs.readFileSync(new URL("../web/src/chromium-capability.js", import.meta.url), "utf8");
 const swSource = fs.readFileSync(new URL("../web/sw.js", import.meta.url), "utf8");
+assert.equal(isXnxxVideoPage("https://www.xnxx.com/video-1b2y81b7/title"), true);
+assert.equal(isXnxxVideoPage("https://xnxx.com/video-ab12/path"), true);
+assert.equal(isXnxxVideoPage("https://www.xnxx.com/"), false);
+assert.equal(isXnxxVideoPage("https://example.com/video-1b2y81b7/title"), false);
+assert.equal(isXnxxVideoPage("not a URL"), false);
+assert.match(appSource, /if \(isXnxxVideoPage\(url\)\) return true;/, "only matching XNXX watch pages enter the real-browser host policy");
+assert.match(appSource, /hostNeedsRealBrowser\(url\) && browserFallbackAllowed\(\)/, "site-specific Chromium routing remains governed by user fallback settings");
 assert.match(appSource, /async function serverChromiumAvailable\(\)/, "the client checks the side lane's advertised Chromium capability");
 assert.match(coreSource, /const DEFAULT_API = "https:\/\/veyraserver-xscy\.onrender\.com"/, "VeyraServer is the default API origin");
 assert.match(coreSource, /path\.startsWith\("\/api\/browser\/"\) \? BROWSER_API : API/, "browser-engine endpoints use the dedicated side lane while regular APIs use the primary");

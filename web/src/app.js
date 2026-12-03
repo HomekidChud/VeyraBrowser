@@ -43,6 +43,7 @@ import { isYouTubeUrl, normalizeYouTubeUrl, youtubeEmbedUrl, youtubeFallbackHtml
 import { nowGameMarkup, nowGameUrl } from "./game-launch.js?v=2";
 import { mountTikTokPlayer, resolveSharedTikTokPost, tiktokTarget, tiktokPlayerPage, normalizeTikTokNavigation } from "./tiktok.js?v=9";
 import { DIRECT_SITE_NOTICE, SLOW_PROXY_NOTICE, originalSiteUrl, proxyStatusNotice, siteLoadErrorMarkup } from "./site-recovery.js?v=3";
+import { isXnxxVideoPage } from "./video-routing.js?v=1";
 
 const oldBookmarks = load("veyra-bookmarks", []);
 export const state = {
@@ -1898,6 +1899,9 @@ export function isGoogleSearchUrl(url) {
 function hostNeedsRealBrowser(url) {
   try {
     const h = new URL(url).hostname.toLowerCase();
+    // XNXX watch pages build the player from large, parser-blocking scripts;
+    // keep the proxy copy as a fallback but race it with real Chromium.
+    if (isXnxxVideoPage(url)) return true;
     if (/(^|\.)roblox\.com$/.test(h) || /(^|\.)rbxcdn\.com$/.test(h)) return true;
     if (/(^|\.)browser\.lol$/.test(h)) return true;
     if (/(^|\.)now\.gg$/.test(h) || /(^|\.)geforce\.com$/.test(h)) return true;
