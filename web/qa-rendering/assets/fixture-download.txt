@@ -1,0 +1,4 @@
+Veyra Rendering QA fixture download
+
+If this file was downloaded, the browser handled a same-origin file link.
+No personal or application data is included.

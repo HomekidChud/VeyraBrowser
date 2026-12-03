@@ -12,6 +12,8 @@ npm run sync
 
 The static application lives in `web/`. GitHub Pages uses **Deploy from a branch**, with `main` and `/(root)` as its only publishing source. The project landing page redirects into `web/`, and the root `404.html` restores deep links there. Keep the root directory layout when publishing: deploying `web/` directly as a separate Pages artifact would hide the canonical `/VeyraBrowser/web/` routes. Android builds still copy `web/` through Capacitor.
 
+The public rendering QA fixture lives at [`web/qa-rendering/`](web/qa-rendering/) and is published at `https://homekidchud.github.io/VeyraBrowser/web/qa-rendering/`. It exercises relative assets, media, frames, forms, history and responsive layout; the repeatable pass and lane-reporting guidance are in [`web/qa-rendering/TEST_PLAN.md`](web/qa-rendering/TEST_PLAN.md). The two intentional bad-image requests are documented fixture cases, not application assets. `npm run check` validates the fixture structure and local-only reporting.
+
 ## Android
 
 ```bash

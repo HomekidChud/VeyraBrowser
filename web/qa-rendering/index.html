@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="./">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="A harmless, self-reporting rendering and media fixture for testing browser proxy behavior.">
+  <title>Veyra Rendering QA Fixture</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./qa.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../" aria-label="Return to Veyra">V<span>·</span>QA</a>
+    <nav aria-label="Fixture sections">
+      <a href="#checks">Checks</a>
+      <a href="#layout">Layout</a>
+      <a href="#media">Media</a>
+      <a href="#interaction">Interaction</a>
+      <a href="#navigation">Navigation</a>
+    </nav>
+    <span class="fixture-badge">Public test fixture · no telemetry</span>
+  </header>
+
+  <main class="page-shell">
+    <section class="hero" aria-labelledby="page-title">
+      <div>
+        <p class="eyebrow">VEYRA BROWSER · RENDERING QA</p>
+        <h1 id="page-title">A controlled page for finding browser bugs</h1>
+        <p class="lede">This page combines common page features into one repeatable test: external assets, relative paths, media, nested frames, layout, delayed JavaScript, forms, and history. Results stay in this page; nothing is sent to a server.</p>
+        <div class="hero-actions">
+          <button id="runChecks" class="button primary" type="button">Run automatic checks</button>
+          <button id="playVideo" class="button" type="button">Play sample clip</button>
+          <a class="button quiet" href="./child/?source=qa-link">Open nested page</a>
+        </div>
+        <p class="microcopy">For manual coverage, resize the browser, scroll, use Veyra Back/Forward, submit both forms, open the nested page, and try the video controls. The sample is a short, non-explicit flower clip.</p>
+      </div>
+      <aside class="summary-card" aria-live="polite">
+        <p class="eyebrow">LOCAL REPORT</p>
+        <strong id="summaryHeadline">Waiting for checks</strong>
+        <p id="summaryText">Click “Run automatic checks” to capture this browser’s results.</p>
+        <div class="summary-counts"><span><b id="passCount">0</b> pass</span><span><b id="warnCount">0</b> note</span><span><b id="failCount">0</b> fail</span></div>
+        <div class="progress-track"><span id="progressBar"></span></div>
+      </aside>
+    </section>
+
+    <section id="checks" class="panel" aria-labelledby="checks-heading">
+      <div class="section-heading"><div><p class="eyebrow">01 · AUTOMATED</p><h2 id="checks-heading">Page health checks</h2></div><span class="section-note">A red result is actionable; notes identify browser-dependent behavior.</span></div>
+      <div class="checks-grid">
+        <article class="check-card" data-check="document"><div><h3>Document & script</h3><p>UTF-8 text, semantic page and JavaScript module.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="styles"><div><h3>Stylesheet & layout</h3><p>Linked CSS, grid and flex containers.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="hydration"><div><h3>Delayed content</h3><p>Content appears after a short JavaScript delay.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="overflow"><div><h3>Viewport fit</h3><p>Checks for horizontal page overflow at this width.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="localImage"><div><h3>Relative SVG asset</h3><p>Same-site image URL resolves from this route.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="remoteImage"><div><h3>Remote raster image</h3><p>Cross-origin image request and intrinsic size.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="srcset"><div><h3>Responsive image</h3><p>SVG srcset / sizes selection.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="canvas"><div><h3>Canvas drawing</h3><p>2D canvas paint and pixel readback.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="storage"><div><h3>Origin storage</h3><p>Temporary localStorage round-trip, immediately removed.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="form"><div><h3>Form interaction</h3><p>Required-field validation and local submit handler.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="iframe"><div><h3>Nested external frame</h3><p>Waits for the example.org iframe load event.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="videoSupport"><div><h3>Video support</h3><p>Checks browser-reported MP4/WebM support.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="videoMetadata"><div><h3>Video metadata</h3><p>Requests metadata only; playback is a separate manual click.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="videoPlayback"><div><h3>Video playback</h3><p>Click Play sample clip to test user-initiated playback.</p></div><span class="status">Pending</span><small class="detail">Manual check</small></article>
+        <article class="check-card" data-check="interaction"><div><h3>Button interaction</h3><p>Counter button changes the visible state.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="navigation"><div><h3>History navigation</h3><p>History API plus manual Veyra Back/Forward controls.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="brokenAsset"><div><h3>Failed asset isolation</h3><p>An intentional 404 should not blank the rest of the page.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="malformedAsset"><div><h3>Malformed SVG isolation</h3><p>An invalid image should fail locally without breaking the page.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+        <article class="check-card" data-check="keyboard"><div><h3>Keyboard focus</h3><p>Checks that buttons can receive visible focus.</p></div><span class="status">Pending</span><small class="detail">Not run</small></article>
+      </div>
+    </section>
+
+    <section id="layout" class="panel" aria-labelledby="layout-heading">
+      <div class="section-heading"><div><p class="eyebrow">02 · LAYOUT</p><h2 id="layout-heading">Grid, flex, sticky, and long content</h2></div><span class="section-note">Resize narrow and wide; scroll to test the sticky header.</span></div>
+      <div class="layout-grid">
+        <article class="feature-card accent-card">
+          <div class="card-icon" aria-hidden="true">▦</div>
+          <h3>Responsive CSS grid</h3>
+          <p>This card grid should collapse naturally on narrow screens without creating page-wide horizontal scroll.</p>
+          <code>grid-template-columns: repeat(auto-fit, minmax(...))</code>
+        </article>
+        <article class="feature-card">
+          <div class="card-icon blue" aria-hidden="true">↔</div>
+          <h3>Flex alignment</h3>
+          <p class="flex-row"><span>Start</span><span>Center</span><span>End</span></p>
+          <p class="microcopy">Text should wrap without overlapping the controls.</p>
+        </article>
+        <article class="feature-card">
+          <div class="card-icon green" aria-hidden="true">⌁</div>
+          <h3>SVG and CSS background</h3>
+          <img id="localImage" class="inline-art" src="./assets/qa-small.svg" alt="A flower made from vector shapes" width="120" height="90">
+          <p class="microcopy">Local relative image plus a tiled CSS background.</p>
+        </article>
+      </div>
+      <div class="wide-sample">
+        <div><p class="eyebrow">DELAYED HYDRATION</p><h3 id="hydratedContent" aria-live="polite">Waiting for JavaScript…</h3><p>Content is inserted after the initial document paint.</p></div>
+        <div class="counter-box"><span>Click counter</span><strong id="counterValue">0</strong><button id="counterButton" class="button" type="button">Add one</button></div>
+      </div>
+      <div class="overflow-sample"><p><strong>Scrollable table</strong> — on small screens, this table should scroll inside its own frame rather than widening the whole page.</p>
+        <div class="table-scroll" tabindex="0" aria-label="Scrollable sample table"><table><thead><tr><th>Case</th><th>Expected</th><th>Observed value</th><th>Long text wrapping case</th></tr></thead><tbody><tr><td>CSS grid</td><td>Visible cards</td><td>At least three columns on desktop</td><td>Long unbroken URL-like text: example.test/a/very/long/path/that/should/not-force-the-entire-page-to-overflow</td></tr><tr><td>Sticky header</td><td>Stays at top while scrolling</td><td>z-index above content</td><td>Unicode: café · Ελληνικά · 日本語 · مرحباً · 👋</td></tr></tbody></table></div>
+      </div>
+      <details class="details-test"><summary>Disclosure widget: click to expand</summary><p>The native details/summary control should toggle this content and remain keyboard accessible.</p></details>
+      <article class="feature-card frame-card"><h3>Nested external frame</h3><p>The embedded example.org page is isolated in a sandboxed frame.</p><iframe id="externalFrame" title="External example.org frame" sandbox="allow-scripts allow-forms" loading="eager" referrerpolicy="no-referrer" src="about:blank"></iframe></article>
+    </section>
+
+    <section id="media" class="panel" aria-labelledby="media-heading">
+      <div class="section-heading"><div><p class="eyebrow">03 · MEDIA</p><h2 id="media-heading">Images, canvas, and video</h2></div><span class="section-note">The clip is not autoplayed. Press the play button to test user-initiated playback.</span></div>
+      <div class="media-grid">
+        <figure class="media-card">
+          <img id="remoteImage" src="https://placehold.co/600x360/23405e/eaf3ff.png?text=External+Image+Fixture" alt="Generated placeholder image for the external asset test" loading="eager">
+          <figcaption><strong>Remote PNG</strong><span id="remoteImageState">Waiting for image…</span></figcaption>
+        </figure>
+        <figure class="media-card">
+          <img id="srcsetImage" src="./assets/qa-small.svg" srcset="./assets/qa-small.svg 1x, ./assets/qa-large.svg 2x" sizes="(max-width: 600px) 100vw, 420px" alt="Responsive source-set illustration" width="420" height="240">
+          <figcaption><strong>Relative srcset</strong><span>Same-origin path and density selection</span></figcaption>
+        </figure>
+        <figure class="media-card canvas-card">
+          <canvas id="paintCanvas" width="420" height="240" aria-label="Canvas drawing fixture">Canvas is not supported.</canvas>
+          <figcaption><strong>Canvas</strong><span>2D gradient, shapes, and pixel readback</span></figcaption>
+        </figure>
+      </div>
+      <div class="video-card">
+        <div class="video-copy"><p class="eyebrow">HTML5 VIDEO · CC0 FLOWER SAMPLE</p><h3>Does the video load and play?</h3><p>Automatic checks request metadata only. Click play to test playback; the page pauses the clip after a few seconds so the test stays brief.</p><p id="videoState" class="video-state" aria-live="polite">Video has not started.</p></div>
+        <video id="sampleVideo" controls playsinline preload="metadata" poster="./assets/video-poster.svg" aria-label="Short flower video test">
+          <source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4">
+          <source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.webm" type="video/webm">
+          Your browser does not support embedded video.
+        </video>
+      </div>
+      <div class="error-resource"><div><strong>Intentional failed image fixtures</strong><p>The 404 and malformed SVG are expected to fail locally. The rest of the page should remain usable.</p><p><a href="./assets/fixture-download.txt" download>Download the plain-text fixture</a></p></div><img id="missingImage" src="./assets/intentional-404.png" alt="Expected missing test asset"><img id="malformedImage" src="./assets/malformed.svg" alt="Expected malformed SVG"></div>
+    </section>
+
+    <section id="interaction" class="panel" aria-labelledby="interaction-heading">
+      <div class="section-heading"><div><p class="eyebrow">04 · INTERACTION</p><h2 id="interaction-heading">Forms, state, and keyboard controls</h2></div><span class="section-note">The first form never sends data off this page.</span></div>
+      <div class="interaction-grid">
+        <form id="localForm" class="form-card">
+          <h3>Local validation form</h3>
+          <label for="nameInput">A required name</label><input id="nameInput" name="name" required minlength="2" autocomplete="off" placeholder="Type two or more characters">
+          <label for="choiceInput">Choose an option</label><select id="choiceInput" name="choice"><option value="grid">Grid</option><option value="media">Media</option><option value="navigation">Navigation</option></select>
+          <button class="button primary" type="submit">Validate locally</button>
+          <output id="formOutput" aria-live="polite">Nothing submitted.</output>
+        </form>
+        <form class="form-card get-form" action="./child/" method="get">
+          <h3>GET form navigation</h3>
+          <p>Submits to the nested fixture page with a query string.</p>
+          <label for="queryInput">Query parameter</label><input id="queryInput" name="qa" value="form-navigation" required>
+          <button class="button" type="submit">Open nested page</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="navigation" class="panel" aria-labelledby="navigation-heading">
+      <div class="section-heading"><div><p class="eyebrow">05 · NAVIGATION</p><h2 id="navigation-heading">Relative links, redirect, and history</h2></div><span class="section-note">Use Veyra’s Back and Forward controls after trying these.</span></div>
+      <div class="navigation-grid">
+        <a class="nav-test-card" href="./child/?source=relative-link"><span class="card-icon">↗</span><strong>Relative nested link</strong><small>./child/?source=relative-link</small></a>
+        <a class="nav-test-card" href="./redirect.html"><span class="card-icon blue">⤴</span><strong>Meta-refresh redirect</strong><small>Redirects to a nested path</small></a>
+        <a class="nav-test-card" href="/VeyraBrowser/web/qa-rendering/child/?source=root-path"><span class="card-icon green">⌂</span><strong>Root-relative link</strong><small>GitHub Pages project subpath</small></a>
+        <a class="nav-test-card" href="#long-scroll"><span class="card-icon purple">↓</span><strong>Fragment navigation</strong><small>Jumps down this document</small></a>
+      </div>
+      <div class="wide-sample history-sample"><div><h3>History API sample</h3><p id="historyLabel">No synthetic history entry yet.</p></div><button id="pushStateButton" class="button" type="button">Push a local history entry</button></div>
+    </section>
+
+    <section id="long-scroll" class="panel long-panel" aria-labelledby="long-heading">
+      <p class="eyebrow">06 · DOCUMENT DEPTH</p><h2 id="long-heading">Long page and anchors</h2>
+      <p>This section exists to exercise scroll height, hash positioning, sticky navigation, lazy paint and browser Back. It is deliberately simple and should not cause layout shift while scrolling.</p>
+      <div class="long-copy"><p>Rendering check 1 — consistent line-height and readable text in a narrow column.</p><p>Rendering check 2 — accent color, link underline, and focus indicators remain visible.</p><p>Rendering check 3 — a very long line should wrap safely: https://example.test/this/is/a/long/path/whose/segments/might/overflow/a/narrow/viewport/without/word-breaking</p><p>Rendering check 4 — punctuation and non-Latin glyphs: “quotes”, em—dash, naïve, Ελληνικά, 日本語, العربية, हिन्दी, emoji 🧪.</p></div>
+      <a class="back-top" href="#page-title">Back to top</a>
+    </section>
+    <footer class="footer"><span>Veyra Rendering QA Fixture</span><span>Results are local to this tab · no analytics or form collection</span><a href="../">Return to Veyra</a></footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nested QA Route — Veyra Rendering Fixture</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body class="child-page">
+  <header class="topbar"><a class="brand" href="../">V<span>·</span>QA</a><span class="fixture-badge">Nested route</span></header>
+  <main class="page-shell">
+    <section class="hero child-hero"><div>
+      <p class="eyebrow">RELATIVE PATH CHECK</p>
+      <h1 id="childTitle">Nested page rendered</h1>
+      <p class="lede">This page lives one directory below the fixture. Its stylesheet, script and image all use <code>../</code> relative paths.</p>
+      <div class="hero-actions"><a class="button primary" href="../?from=child-back#navigation">Return to fixture</a><a class="button" href="./?source=self">Reload this route</a></div>
+      <p id="routeInfo" class="microcopy">Reading current path…</p>
+    </div><aside class="summary-card"><p class="eyebrow">RELATIVE IMAGE</p><img src="../assets/qa-large.svg" alt="Relative SVG from the parent route" width="220" height="140"><p id="childScript" class="microcopy">Waiting for relative script…</p></aside></section>
+  </main>
+  <script type="module" src="../child.js"></script>
+</body>
+</html>
