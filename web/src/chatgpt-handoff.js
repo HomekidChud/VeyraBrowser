@@ -10,9 +10,9 @@ export function isChatGPTFlowHost(value) {
 
 // Require two consecutive NORMAL observations so a transient pre-navigation
 // status cannot hand off before Chromium has completed the challenge/bootstrap.
-export function advanceChatGPTProxyHandoff(tab, { url, status, navigationActive = false } = {}) {
+export function advanceChatGPTProxyHandoff(tab, { url, status, navigationActive = false, paintReady = false } = {}) {
   if (!tab || !tab.browserSessionId || tab.chatGptProxyHandoff || !isChatGPTFlowHost(url)) return false;
-  if (status !== "NORMAL" || navigationActive) {
+  if (status !== "NORMAL" || navigationActive || !paintReady) {
     tab.chatGptNormalSamples = 0;
     return false;
   }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { frameReader, latestFramePump, measureVeyraConnection, streamPreset } from "../web/src/remote-frames.js";
+import { frameReader, latestFramePump, makeRemoteFrames, measureVeyraConnection, streamPreset } from "../web/src/remote-frames.js";
 
 test("frames survive split headers, chunks, multiple frames and heartbeats", () => {
   const frames = [];
@@ -71,4 +71,84 @@ test("connection check uses non-cacheable HTTP round trips and reports missing d
   assert.deepEqual(measured, { samples: 3, median: 36, spread: 24, availability: false });
   const offline = await measureVeyraConnection("https://veyra.invalid", { request: async () => { throw new Error("offline"); } });
   assert.deepEqual(offline, { samples: 0, median: null, spread: null, availability: null });
+});
+
+test("a stalled stream reports a bounded first-frame failure without pretending it painted", async () => {
+  const states = [];
+  const originalBitmap = globalThis.createImageBitmap;
+  let releaseRead;
+  const reader = {
+    read: () => new Promise(resolve => { releaseRead = resolve; }),
+    cancel: async () => { releaseRead?.({ done: true }); }
+  };
+  globalThis.createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
+  const frames = makeRemoteFrames({
+    base: "https://veyra.invalid", firstFrameTimeoutMs: 10,
+    request: async (_url, { signal }) => {
+      signal.addEventListener("abort", () => { void reader.cancel(); }, { once: true });
+      return { ok: true, status: 200, headers: { get: () => "application/vnd.veyra.jpeg-stream" }, body: { getReader: () => reader } };
+    },
+    draw: () => assert.fail("a stream without a frame must not draw"),
+    onState: state => states.push(state)
+  });
+  try {
+    frames.start("session-1", "owner-1", "adaptive");
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.ok(states.includes("unavailable"));
+    assert.equal(frames.hasPainted("session-1"), false);
+    frames.stop();
+    assert.equal(frames.hasPainted("session-1"), false);
+  } finally {
+    frames.stop();
+    if (originalBitmap === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = originalBitmap;
+  }
+});
+
+test("paint readiness becomes true only after a remote frame is drawn", async () => {
+  const originals = {
+    bitmap: globalThis.createImageBitmap,
+    raf: globalThis.requestAnimationFrame,
+    cancelRaf: globalThis.cancelAnimationFrame
+  };
+  let releaseRead, draws = 0;
+  const reader = {
+    read: () => new Promise(resolve => { releaseRead = resolve; }),
+    cancel: async () => { releaseRead?.({ done: true }); }
+  };
+  globalThis.createImageBitmap = async () => ({ width: 2, height: 2, close() {} });
+  globalThis.requestAnimationFrame = fn => setTimeout(fn, 0);
+  globalThis.cancelAnimationFrame = clearTimeout;
+  const frames = makeRemoteFrames({
+    base: "https://veyra.invalid", firstFrameTimeoutMs: 500,
+    request: async (_url, { signal }) => {
+      const bytes = Uint8Array.of(0, 0, 0, 2, 255, 216);
+      let sent = false;
+      const streamReader = {
+        read: () => {
+          if (!sent) { sent = true; return Promise.resolve({ done: false, value: bytes }); }
+          return reader.read();
+        },
+        cancel: reader.cancel
+      };
+      signal.addEventListener("abort", () => { void streamReader.cancel(); }, { once: true });
+      return { ok: true, status: 200, headers: { get: () => "application/vnd.veyra.jpeg-stream" }, body: { getReader: () => streamReader } };
+    },
+    draw: () => { draws++; return true; }
+  });
+  try {
+    frames.start("session-2", "owner-2", "adaptive");
+    assert.equal(frames.hasPainted("session-2"), false);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(draws, 1);
+    assert.equal(frames.hasPainted("session-2"), true);
+  } finally {
+    frames.stop();
+    if (originals.bitmap === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = originals.bitmap;
+    if (originals.raf === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = originals.raf;
+    if (originals.cancelRaf === undefined) delete globalThis.cancelAnimationFrame;
+    else globalThis.cancelAnimationFrame = originals.cancelRaf;
+  }
 });

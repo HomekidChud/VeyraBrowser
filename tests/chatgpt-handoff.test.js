@@ -14,17 +14,19 @@ test("ChatGPT and supported OpenAI login hosts are recognized without suffix spo
   }
 });
 
-test("handoff requires a live Chromium session and two consecutive NORMAL samples", () => {
+test("handoff requires a painted Chromium page and two consecutive NORMAL samples", () => {
   const tab = { browserSessionId: "chromium-1", chatGptNormalSamples: 0, chatGptProxyHandoff: false };
-  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com/", status: "STARTING" }), false);
+  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com/", status: "STARTING", paintReady: true }), false);
   assert.equal(tab.chatGptNormalSamples, 0);
   assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com/", status: "NORMAL" }), false);
-  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://auth.openai.com/", status: "VERIFICATION_REQUIRED" }), false);
   assert.equal(tab.chatGptNormalSamples, 0);
-  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://auth.openai.com/", status: "NORMAL" }), false);
-  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com/", status: "NORMAL" }), true);
+  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com/", status: "NORMAL", paintReady: true }), false);
+  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://auth.openai.com/", status: "VERIFICATION_REQUIRED", paintReady: true }), false);
+  assert.equal(tab.chatGptNormalSamples, 0);
+  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://auth.openai.com/", status: "NORMAL", paintReady: true }), false);
+  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com/", status: "NORMAL", paintReady: true }), true);
   assert.equal(tab.chatGptProxyHandoff, true);
-  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com/", status: "NORMAL" }), false);
+  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com/", status: "NORMAL", paintReady: true }), false);
 });
 
 test("handoff does not trigger for non-ChatGPT hosts or after the browser session is gone", () => {
@@ -35,17 +37,22 @@ test("handoff does not trigger for non-ChatGPT hosts or after the browser sessio
 
 test("handoff waits until Chromium navigation and cookie export have completed", () => {
   const tab = { browserSessionId: "chromium-1", chatGptNormalSamples: 0, chatGptProxyHandoff: false };
-  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com", status: "NORMAL", navigationActive: true }), false);
+  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com", status: "NORMAL", navigationActive: true, paintReady: true }), false);
   assert.equal(tab.chatGptNormalSamples, 0);
-  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com", status: "NORMAL", navigationActive: false }), false);
-  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com", status: "NORMAL", navigationActive: false }), true);
+  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com", status: "NORMAL", navigationActive: false, paintReady: true }), false);
+  assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com", status: "NORMAL", navigationActive: false, paintReady: true }), true);
 });
 
-test("app routes OpenAI auth redirects through the same lane session and releases Chromium after handoff", () => {
+test("app defers all ChatGPT flow hosts and waits for the Fast Proxy document before releasing Chromium", () => {
   assert.match(appSource, /const sameChatGPTFlow = isChatGPTFlowHost\(tab\?\.url\) && isChatGPTFlowHost\(tab\?\.browserLaneHost\)/);
-  assert.match(appSource, /advanceChatGPTProxyHandoff\(t, \{ url: s\.canonicalUrl \|\| t\.url, status: s\.status, navigationActive: s\.navigationActive \}\)/);
+  assert.match(appSource, /const deferProxyForChatGPT = isChatGPTFlowHost\(url\)/);
+  assert.match(appSource, /paintReady: remoteFrames\?\.hasPainted\(expectedId\) === true/);
+  assert.match(appSource, /t\.chatGptProxyHandoffPending = \{ browserId, frame, laneSessionId, url: handoffUrl, pageLoad: t\.pageLoad, timeout: 0 \}/);
+  assert.match(appSource, /finishChatGptProxyHandoff\(t, frameFor\(t\), d\)/);
+  assert.match(appSource, /String\(ready\.sessionId \|\| ""\) !== pending\.laneSessionId/);
+  assert.match(appSource, /canonical\(ready\.pageUrl\) !== canonical\(pending\.url\)/);
   assert.match(appSource, /t\.browserSessionId = ""; t\.browserMode = "FAST_PROXY"; t\.browserStatus = "CHATGPT_FAST_PROXY"/);
   assert.match(appSource, /tabProxyUrl\(t, handoffUrl, "view", laneSessionId\)/);
   assert.match(appSource, /method: "DELETE", timeoutMs: 5000/);
-  assert.match(appSource, /deferProxyForChatGPT/);
+  assert.match(appSource, /waiting for the Fast Proxy document before releasing Chromium/);
 });

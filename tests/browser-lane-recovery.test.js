@@ -25,8 +25,9 @@ test("the remote browser poll recovers SESSION_EXPIRED through the guarded lane-
   assert.match(appSource, /await openBrowserSession\(t, url, \{ background: true \}, current\)/);
 });
 
-test("ChatGPT starts Chromium without competing with a simultaneous proxy page load", () => {
-  assert.match(appSource, /const deferProxyForChatGPT = \/\(\^\|\\\.\)chatgpt\\\.com\$\/i\.test\(hostOf\(url\)\)/);
+test("ChatGPT and supported OpenAI aliases start Chromium without competing with a proxy page load", () => {
+  assert.match(appSource, /const deferProxyForChatGPT = isChatGPTFlowHost\(url\)/);
+  assert.match(appSource, /if \(isChatGPTFlowHost\(url\)\) return true;/);
   assert.match(appSource, /if \(deferProxyForChatGPT\) \{\s*t\.browserMode = "BROWSER_ENGINE";\s*frameFor\(t\)\?\.remove\(\);/);
   assert.match(appSource, /leanFor\(url\) \|\| deferProxyForChatGPT \? 12000 : 25000/);
   assert.match(appSource, /return switchToFastProxy\(t, url, session, t\.failoverReason\)/);

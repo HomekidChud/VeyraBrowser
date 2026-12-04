@@ -100,7 +100,7 @@ export function loadSnapshot(url, { signal } = {}) {
   });
 }
 
-export function makeRemoteFrames({ base, request = fetch, draw, onState = () => {} }) {
+export function makeRemoteFrames({ base, request = fetch, draw, onState = () => {}, firstFrameTimeoutMs = 20000 }) {
   let run = null;
   const report = (job, state, data = {}) => { if (run === job) onState(state, data); };
   const stop = () => {
@@ -112,6 +112,7 @@ export function makeRemoteFrames({ base, request = fetch, draw, onState = () => 
     job.pump?.stop();
     clearTimeout(job.retry);
     clearTimeout(job.watch);
+    clearTimeout(job.firstFrameDeadline);
     clearInterval(job.stats);
   };
   const shotUrl = job => `${job.base || base}/api/browser/session/${encodeURIComponent(job.id)}/screenshot?ts=${Date.now()}`;
@@ -126,7 +127,9 @@ export function makeRemoteFrames({ base, request = fetch, draw, onState = () => 
     try {
       const img = await loadSnapshot(shotUrl(job), { signal: ctl.signal });
       if (run === job) {
-        draw(img);
+        if (draw(img) === false) return;
+        job.hasPainted = true;
+        clearTimeout(job.firstFrameDeadline);
         report(job, "snapshot");
       }
     } catch { report(job, "snapshot-unavailable"); }
@@ -168,7 +171,9 @@ export function makeRemoteFrames({ base, request = fetch, draw, onState = () => 
         requestPaint: requestAnimationFrame, cancelPaint: cancelAnimationFrame,
         draw: bitmap => {
           if (run !== job || pipe.signal.aborted) return;
-          draw(bitmap);
+          if (draw(bitmap) === false) return;
+          job.hasPainted = true;
+          clearTimeout(job.firstFrameDeadline);
           if (!drew) {
             drew = true; job.mode = "live"; reconnect = true;
             report(job, "live");
@@ -207,7 +212,10 @@ export function makeRemoteFrames({ base, request = fetch, draw, onState = () => 
       if (run?.id === id && run.quality === quality && run.owner === owner && run.base === streamBase) return;
       stop();
       const job = run = { id, owner, quality, base: streamBase,
-        abort: new AbortController(), drawn: 0, retries: 0 };
+        abort: new AbortController(), drawn: 0, retries: 0, hasPainted: false };
+      job.firstFrameDeadline = setTimeout(() => {
+        if (run === job && !job.hasPainted) report(job, "unavailable");
+      }, Math.max(0, Number(firstFrameTimeoutMs) || 0));
       let since = performance.now();
       job.stats = setInterval(() => {
         const now = performance.now();
@@ -218,6 +226,7 @@ export function makeRemoteFrames({ base, request = fetch, draw, onState = () => 
       if (owner) void connect(job); else startFallback(job);
     },
     stop,
+    hasPainted(id) { return run?.id === id && run.hasPainted; },
     interactive(id) { return run?.id === id && run.mode === "live"; },
     refresh(id) {
       if (run?.id !== id || run.mode !== "snapshot") return;
