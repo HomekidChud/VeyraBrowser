@@ -9,7 +9,10 @@ const path = require("node:path");
 
   assert.match(app, /function openProxiedPopup\(sourceTab, d, sourceFrame\)/, "openProxiedPopup must be defined");
   assert.match(app, /newTab\(\{ url: target, .*popupOf: sourceTab\.id, popupId \}\)/, "the popup tab must remember its opener and handle before navigation");
-  assert.match(app, /"allow-scripts allow-same-origin allow-forms allow-downloads"/, "proxy frames cannot open native popups");
+  assert.match(app, /"allow-scripts allow-same-origin allow-forms allow-downloads allow-pointer-lock allow-modals allow-orientation-lock"/, "proxy frames keep the safe base sandbox set and gain pointer lock, modals and orientation lock");
+  assert.doesNotMatch(app, /"allow-scripts allow-same-origin allow-forms allow-downloads[^"]*allow-popups/, "proxy frames cannot open native popups");
+  assert.match(app, /allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad"/, "proxied pages must be allowed to read gamepads");
+  assert.match(app, /fullscreen; autoplay; gamepad; clipboard-read/, "the default frame allow list must include gamepad access");
   assert.match(app, /d\.type === "veyra:popup-open" && d\.url/, "the app must handle veyra:popup-open");
   assert.match(app, /handlePlaybackPopup\(t, u, e\.source, true\)\) return;\s*newTab/, "playback links are handled before a tab can be opened");
   assert.match(app, /void navigate\(decision\.url, \{ tab \}\)/, "a recognized embed transition navigates the original tab");
