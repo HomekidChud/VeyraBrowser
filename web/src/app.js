@@ -45,7 +45,7 @@ import { isYouTubeUrl, normalizeYouTubeUrl, youtubeEmbedUrl, youtubeFallbackHtml
 import { nowGameMarkup, nowGameUrl } from "./game-launch.js?v=2";
 import { mountTikTokPlayer, resolveSharedTikTokPost, tiktokTarget, tiktokPlayerPage, normalizeTikTokNavigation } from "./tiktok.js?v=9";
 import { DIRECT_SITE_NOTICE, SLOW_PROXY_NOTICE, originalSiteUrl, proxyStatusNotice, siteLoadErrorMarkup } from "./site-recovery.js?v=4";
-import { describeError, errorReportText, normalizeErrorCode } from "./error-codes.js?v=1";
+import { describeError, errorReportText, normalizeErrorCode } from "./error-codes.js?v=2";
 import { isXnxxVideoPage } from "./video-routing.js?v=1";
 import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
 
