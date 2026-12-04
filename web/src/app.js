@@ -2080,11 +2080,6 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
     void releaseBrowserLaneSession(t);
   }
   resetPlaybackHandoff(t, url);
-  if (t.chatGptProxyHandoffPending) {
-    clearTimeout(t.chatGptProxyHandoffPending.timeout);
-    if (t.chatGptProxyHandoffPending.frame === frameFor(t)) t.chatGptProxyHandoffPending.frame.removeAttribute("src");
-    t.chatGptProxyHandoffPending = null;
-  }
   t.chatGptProxyHandoff = false; t.chatGptNormalSamples = 0;
   const load = t.pageLoad = Symbol();
   dismissChallengeNotice(t.id);
@@ -2557,7 +2552,7 @@ function handoffGoogleToProxy(t, browserId) {
 }
 
 async function refreshRemote(t, loop = false) {
-  if (!t?.browserSessionId || t.chatGptProxyHandoffPending || activeTab() !== t || t.view !== "page" || document.hidden) return;
+  if (!t?.browserSessionId || activeTab() !== t || t.view !== "page" || document.hidden) return;
   const expectedId = t.browserSessionId;
   if (t.remoteStatusInFlight === expectedId) return;
   clearTimeout(t.browserPoll);
@@ -2612,28 +2607,30 @@ async function refreshRemote(t, loop = false) {
       navigationActive: s.navigationActive !== false,
       navigationFailed: s.navigationFailed === true
     })) {
+      // Chromium's only job on chatgpt.com is to clear the check and export
+      // cookies; once the server reports the navigation settled those cookies
+      // are already in the lane proxy session. Switch now and release the lane
+      // slot, like the Google validation path does. Waiting for the proxy
+      // document to post dom-ready first kept the tab on a Chromium surface
+      // that streams no frames on the CPU-limited lane, so the user watched a
+      // blank page and the lane stayed pinned to a session nobody could see.
       const browserId = t.browserSessionId;
       const handoffUrl = s.canonicalUrl || t.url;
       const laneSessionId = t.browserLaneSessionId || t.sessionId;
-      clearTimeout(t.browserPoll); clearTimeout(t.loadGuard);
+      t.chatGptProxyHandoff = true;
+      t.browserSessionId = ""; t.browserMode = "FAST_PROXY"; t.browserStatus = "CHATGPT_FAST_PROXY";
+      t.requiresBrowser = false; t.renderWinner = "proxy"; t.loading = true;
+      clearTimeout(t.browserPoll); clearTimeout(t.loadGuard); clearTimeout(t.proxySlowTimer);
+      if (displayedRemote === browserId) clearRemoteSurface();
       const frame = getOrCreateFrame(t);
       frame.removeAttribute("srcdoc");
       frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
       frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
-      const pending = t.chatGptProxyHandoffPending = { browserId, frame, laneSessionId, url: handoffUrl, pageLoad: t.pageLoad, timeout: 0 };
-      pending.timeout = setTimeout(() => {
-        if (t.chatGptProxyHandoffPending !== pending) return;
-        if (t.pageLoad !== pending.pageLoad) { t.chatGptProxyHandoffPending = null; return; }
-        t.chatGptProxyHandoffPending = null;
-        t.chatGptProxyHandoff = false; t.chatGptNormalSamples = 0;
-        // The Chromium surface has no frames on this lane, so reverting to it
-        // would show a blank page. Leave the proxy document in place (it may
-        // still finish) and keep Chromium alive until the tab changes.
-        addLog("warn", "Fast Proxy is still loading; keeping the proxy document and the Chromium session.");
-        if (activeTab() === t) toast("ChatGPT is still loading through the fast proxy", { kind: "warn", ms: 4000 });
-      }, 45000);
       setFrameSrc(frame, tabProxyUrl(t, handoffUrl, "view", laneSessionId), t);
-      addLog("info", "ChatGPT Chromium bootstrap painted; waiting for the Fast Proxy document before releasing Chromium.");
+      if (activeTab() === t) { showFrameForTab(t); setLoading(true, 30, `Loading ${hostOf(handoffUrl)}…`); }
+      api(`/api/browser/session/${encodeURIComponent(browserId)}`, { method: "DELETE", timeoutMs: 5000 }).catch(() => {});
+      addLog("info", "ChatGPT cleared its check in Chromium; switched to Fast Proxy and released Chromium.");
+      renderTabsSoon();
       return;
     }
     if (isCheckThenProxyHost(t.url) && t.browserSessionId && !t.checkProxyHandoff && s.status === "NORMAL") {
@@ -2700,28 +2697,10 @@ async function refreshRemote(t, loop = false) {
     }
   } finally {
     if (t.remoteStatusInFlight === expectedId) t.remoteStatusInFlight = null;
-    if (loop && !t.chatGptProxyHandoffPending && t.browserSessionId === expectedId && activeTab() === t && t.view === "page" && !document.hidden) {
+    if (loop && t.browserSessionId === expectedId && activeTab() === t && t.view === "page" && !document.hidden) {
       t.browserPoll = setTimeout(() => refreshRemote(t, true), 750);
     }
   }
-}
-function finishChatGptProxyHandoff(t, frame, ready = {}) {
-  const pending = t?.chatGptProxyHandoffPending;
-  if (!pending || pending.frame !== frame || pending.pageLoad !== t.pageLoad || t.view !== "page" || !state.tabs.includes(t)) return false;
-  if (String(ready.sessionId || "") !== pending.laneSessionId) return false;
-  if (!ready.pageUrl || canonical(ready.pageUrl) !== canonical(pending.url)) return false;
-  clearTimeout(pending.timeout);
-  t.chatGptProxyHandoffPending = null;
-  const browserId = pending.browserId;
-  t.browserSessionId = ""; t.browserMode = "FAST_PROXY"; t.browserStatus = "CHATGPT_FAST_PROXY";
-  t.requiresBrowser = false; t.renderWinner = "proxy"; t.loading = false;
-  clearTimeout(t.browserPoll); clearTimeout(t.loadGuard); clearTimeout(t.proxySlowTimer);
-  if (displayedRemote === browserId) clearRemoteSurface();
-  if (activeTab() === t) { showFrameForTab(t); setLoading(false); }
-  api(`/api/browser/session/${encodeURIComponent(browserId)}`, { method: "DELETE", timeoutMs: 5000 }).catch(() => {});
-  addLog("info", "ChatGPT Fast Proxy document is ready; Chromium session released after the handoff.");
-  renderTabsSoon();
-  return true;
 }
 function releaseInactiveBrowserSlot(exclude) {
   const candidates = state.tabs.filter(t => t !== exclude && t.view === "page" && t.browserSessionId && t.browserMode === "BROWSER_ENGINE");
@@ -4608,7 +4587,6 @@ async function handleMessage(e) {
     // heavy sites (Roblox, The Verge) kept the loading screen up for 30s+ over
     // a page that was already usable. Reveal it as soon as the DOM is parsed.
     let fromRoot = false; try { fromRoot = frameFor(t)?.contentWindow === e.source; } catch {}
-    if (fromRoot && isVeyraFrameOrigin(e.origin) && finishChatGptProxyHandoff(t, frameFor(t), d)) return;
     if (fromRoot && isVeyraFrameOrigin(e.origin) && t.view === "page" && t.loading) {
       t.loading = false; clearTimeout(t.loadGuard); clearTimeout(t.proxySlowTimer);
       if (activeTab() === t) setLoading(false);
