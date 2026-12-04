@@ -1,5 +1,5 @@
-const CACHE = "veyra-browser-shell-v8.50.5-nested-frame-title-guard";
-const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./styles/style.css?v=8.48.2-challenge", "./styles/extensions.css?v=8.48.0-ext-panel", "./styles/studio.css?v=3", "./styles/settings-deck.css?v=3", "./styles/velocity.css?v=2", "./styles/search-deck.css?v=17", "./styles/qr-open.css?v=1", "./src/bootstrap.js?v=8.50.5-nested-frame-title-guard"];
+const CACHE = "veyra-browser-shell-v8.51.0-network-fresh-shell";
+const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./styles/style.css?v=8.48.2-challenge", "./styles/extensions.css?v=8.48.0-ext-panel", "./styles/studio.css?v=3", "./styles/settings-deck.css?v=3", "./styles/velocity.css?v=2", "./styles/search-deck.css?v=17", "./styles/qr-open.css?v=1", "./src/bootstrap.js?v=8.51.0-network-fresh-shell"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -25,7 +25,21 @@ self.addEventListener("fetch", event => {
     const cache = await caches.open(CACHE);
     if (staticAsset) {
       const cached = await cache.match(request);
-      if (cached && /^(?:src|styles)\//.test(shellPath) && url.searchParams.has("v")) return cached;
+      // Code must never be pinned by this cache. The shell's ?v= token is
+      // hand-edited, so leaving scripts cache-first meant a deploy without a
+      // bump silently served the previous build to every returning visitor —
+      // fixes shipped, but nobody ran them. Revalidate code against the
+      // network on every load and fall back to the cached copy only offline.
+      const isCode = /^(?:src|styles)\//.test(shellPath);
+      if (isCode) {
+        try {
+          const fresh = await fetch(request);
+          if (fresh && fresh.ok) cache.put(request, fresh.clone()).catch(() => {});
+          return fresh;
+        } catch {
+          return cached || Response.error();
+        }
+      }
       const network = fetch(request).then(response => {
 
         if (response.ok) cache.put(request, response.clone()).catch(() => {});
