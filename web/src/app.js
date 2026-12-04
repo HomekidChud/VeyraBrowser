@@ -2441,6 +2441,7 @@ function renderError(t, kind, error) {
   // the page and any bug report all name the same thing.
   const record = describeError({
     code: error?.code, status: error?.status, kind,
+    upstreamCode: error?.upstreamCode, networkCode: error?.networkCode,
     detail: error?.message, requestId: error?.requestId, url: t.url
   });
   t.errorCode = record.code;
@@ -4483,6 +4484,23 @@ async function handleMessage(e) {
     const currentQuery = new URL(t.url).searchParams.get("q")?.trim();
     if (!query || query.length > 575 || (currentQuery && currentQuery.slice(0, 575) !== query)) return;
     showSearch(`search:google.com ${query}`, { tab: t, source: "web" });
+    return;
+  }
+  if (d.type === "veyra:proxy-status" && d.kind === "network") {
+    // The proxy could not reach the site at all (DNS, TLS, timeout, refused).
+    // The failed navigation says so on its own coded page; render the full
+    // error screen instead of leaving a blank frame behind a soft notice.
+    const u = canonical(d.pageUrl || t.url);
+    if (e.origin !== API_ORIGIN || e.source !== frameFor(t)?.contentWindow) return;
+    if (t.view !== "page" || t.localPage || isRemote(t)) return;
+    if (u && originalSiteUrl(u) !== originalSiteUrl(t.url)) return;
+    if (t.proxyStatusLoad === t.pageLoad) return;
+    t.proxyStatusLoad = t.pageLoad;
+    dismissSiteRecovery?.(true); dismissSiteRecovery = null;
+    renderError(t, "network", {
+      code: d.code, status: d.status, networkCode: d.networkCode, upstreamCode: d.upstreamCode,
+      message: d.message, requestId: d.requestId || d.requestID
+    });
     return;
   }
   if (d.type === "veyra:proxy-status") {

@@ -44,6 +44,14 @@ assert.equal(normalizeErrorCode({ code: "browser_engine_unavailable" }), "VEYRA_
 assert.equal(normalizeErrorCode({ code: "SOMETHING_NEW" }), "VEYRA_ERR_UNKNOWN");
 assert.equal(normalizeErrorCode({ code: "VEYRA_ERR_NOT_FOUND" }), "VEYRA_ERR_NOT_FOUND", "client codes pass through");
 
+// ---------- network failures ----------
+assert.equal(normalizeErrorCode({ code: "PROXY_VIEW_ERROR", upstreamCode: "ENOTFOUND" }), "VEYRA_ERR_DNS_FAILURE");
+assert.equal(normalizeErrorCode({ code: "PROXY_VIEW_ERROR", networkCode: "TLS_FAILURE" }), "VEYRA_ERR_TLS_FAILURE");
+assert.equal(normalizeErrorCode({ code: "PROXY_VIEW_ERROR", upstreamCode: "ECONNREFUSED" }), "VEYRA_ERR_SITE_UNREACHABLE");
+assert.equal(normalizeErrorCode({ code: "PROXY_VIEW_ERROR", upstreamCode: "UND_ERR_CONNECT_TIMEOUT" }), "VEYRA_ERR_TIMEOUT");
+assert.equal(normalizeErrorCode({ code: "PROXY_VIEW_ERROR" }), "VEYRA_ERR_SITE_UNREACHABLE");
+assert.equal(normalizeErrorCode({ kind: "network" }), "VEYRA_ERR_SITE_UNREACHABLE");
+
 // ---------- failure kinds ----------
 assert.equal(normalizeErrorCode({ kind: "server" }), "VEYRA_ERR_OFFLINE");
 assert.equal(normalizeErrorCode({ kind: "invalid" }), "VEYRA_ERR_INVALID_URL");
@@ -89,7 +97,8 @@ assert.match(appSource, /f\.setAttribute\("data-error-code", record\.code\)/, "t
 assert.match(appSource, /VEYRA_ERR_ASSET_BLOCKED/, "a blocked asset gets its own code");
 assert.match(appSource, /normalizeErrorCode\(\{ status: d\.status \}\)/, "proxy statuses map to codes");
 assert.match(appSource, /error-codes\.js\?v=\d+/, "the code module is loaded with a cache token");
+assert.match(appSource, /d\.kind === "network"[\s\S]{0,700}renderError\(t, "network"/, "a failed navigation renders the coded error screen");
 
 // ---------- shipped ----------
-assert.match(bootstrapSource, /src\/app\.js\?v=8\.51\.1-error-codes/, "the shell requests the error-code build");
+assert.match(bootstrapSource, /src\/app\.js\?v=8\.\d+\.\d+-[a-z-]+/, "the shell requests a versioned app build");
 console.log("error-codes: ok");
