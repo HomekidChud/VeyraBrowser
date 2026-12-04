@@ -2444,6 +2444,13 @@ function renderError(t, kind, error) {
     upstreamCode: error?.upstreamCode, networkCode: error?.networkCode,
     detail: error?.message, requestId: error?.requestId, url: t.url
   });
+  // A refusal decided on Veyra's network address cannot be argued away by the
+  // page, but it can be fetched from the visitor's own connection. Name the
+  // exact command for this session's code so the way through is right here.
+  const relayId = String(state.session?.id || "");
+  if (relayId && /SITE_BLOCKED|SECURITY_CHECK|FORBIDDEN|RATE_LIMITED/.test(String(record.code || ""))) {
+    record.hint = [record.hint, `Or run Veyra Relay on your own computer so this site is fetched from your connection: node veyra-relay.js --code ${relayId}`].filter(Boolean).join(" ");
+  }
   t.errorCode = record.code;
   t.errorReport = errorReportText(record, { app: `Veyra ${VERSION}` });
   addLog("warn", `${record.code} · ${hostOf(t.url)} · ${record.title}`, { requestId: record.requestId });
