@@ -1147,10 +1147,10 @@ function getOrCreateFrame(t) {
   f.setAttribute("sandbox", t.localPage === "now" ? "allow-popups allow-popups-to-escape-sandbox"
     : t.localPage === "youtube" ? "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
     : t.localPage === "tiktok" ? "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-      : "allow-scripts allow-same-origin allow-forms allow-downloads");
+      : "allow-scripts allow-same-origin allow-forms allow-downloads allow-pointer-lock allow-modals allow-orientation-lock");
   f.setAttribute("allow", INCOGNITO
     ? "autoplay; encrypted-media; display-capture 'none'; fullscreen 'none'; picture-in-picture 'none'"
-    : "fullscreen; autoplay; clipboard-read; clipboard-write; picture-in-picture; encrypted-media");
+    : "fullscreen; autoplay; gamepad; clipboard-read; clipboard-write; picture-in-picture; encrypted-media");
   f.addEventListener("load", () => { if (frameFor(t) === f) onFrameLoad(t); });
   $("frameWrap").insertBefore(f, $("frameLoader"));
   syncSplitFrames();
@@ -2185,7 +2185,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
       const f = getOrCreateFrame(tab);
       f.removeAttribute("srcdoc");
       f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-      f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+      f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad");
       setProxyFrame(f, tabProxyUrl(tab, targetUrl, "view", sess.id, tab.previousUrl));
       if (activeTab() === tab) showFrameForTab(tab);
     }
@@ -2202,7 +2202,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
 
     t.youtubeEmbed = false;
     f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-    f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+    f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad");
     setProxyFrame(f, tabProxyUrl(t, url, "view", session.id, previousUrl));
     if (activeTab() === t) showFrameForTab(t);
 
@@ -2271,7 +2271,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
           const f = getOrCreateFrame(t);
           f.removeAttribute("srcdoc");
           f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-          f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+          f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad");
           setProxyFrame(f, tabProxyUrl(t, url, "view", session.id, previousUrl));
           if (activeTab() === t) showFrameForTab(t);
         }
@@ -2564,7 +2564,7 @@ function googleProxyFrame(t) {
   const frame = getOrCreateFrame(t);
   frame.removeAttribute("srcdoc");
   frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-  frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+  frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad");
   setFrameSrc(frame, tabProxyUrl(t, t.url, "view", t.sessionId), t);
   t.browserMode = "FAST_PROXY"; t.renderWinner = "proxy"; t.loading = false;
   if (activeTab() === t) { showFrameForTab(t); setLoading(false); }
@@ -2622,7 +2622,7 @@ function chatGptHandoffToFastProxy(t, handoffUrl, reason = "settled") {
   const frame = getOrCreateFrame(t);
   frame.removeAttribute("srcdoc");
   frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-  frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+  frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad");
   setFrameSrc(frame, tabProxyUrl(t, handoffUrl || t.url, "view", laneSessionId), t);
   if (activeTab() === t) { showFrameForTab(t); setLoading(true, 30, `Loading ${hostOf(handoffUrl || t.url)}…`); }
   api(`/api/browser/session/${encodeURIComponent(browserId)}`, { method: "DELETE", timeoutMs: 5000 }).catch(() => {});
@@ -2726,7 +2726,7 @@ async function refreshRemote(t, loop = false) {
       const frame = getOrCreateFrame(t);
       frame.removeAttribute("srcdoc");
       frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-      frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+      frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad");
       setFrameSrc(frame, tabProxyUrl(t, t.url, "view", t.sessionId), t);
       t.renderWinner = "proxy";
       t.loading = false;
