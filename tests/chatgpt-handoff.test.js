@@ -59,11 +59,24 @@ test("app defers all ChatGPT flow hosts and switches to Fast Proxy as soon as Ch
   // pinning the only lane slot. Cookies are exported before this point.
   assert.doesNotMatch(appSource, /chatGptProxyHandoffPending/);
   assert.doesNotMatch(appSource, /finishChatGptProxyHandoff/);
-  assert.match(appSource, /t\.chatGptProxyHandoff = true;\s*\n\s*t\.browserSessionId = ""; t\.browserMode = "FAST_PROXY"; t\.browserStatus = "CHATGPT_FAST_PROXY"/);
-  assert.match(appSource, /tabProxyUrl\(t, handoffUrl, "view", laneSessionId\)/);
+  // One function performs the switch, so the settled path and the deadline
+  // path cannot diverge and one of them cannot silently start blanking again.
+  assert.match(appSource, /function chatGptHandoffToFastProxy\(t, handoffUrl, reason = "settled"\)/);
+  assert.match(appSource, /t\.chatGptProxyHandoff = true;\s*\n\s*clearTimeout\(t\.chatGptDeadline\); t\.chatGptDeadline = null;\s*\n\s*t\.browserSessionId = ""; t\.browserMode = "FAST_PROXY"; t\.browserStatus = "CHATGPT_FAST_PROXY"/);
+  assert.match(appSource, /tabProxyUrl\(t, handoffUrl \|\| t\.url, "view", laneSessionId\)/);
   assert.match(appSource, /if \(activeTab\(\) === t\) \{ showFrameForTab\(t\); setLoading\(true, 30,/);
   assert.match(appSource, /api\(`\/api\/browser\/session\/\$\{encodeURIComponent\(browserId\)\}`, \{ method: "DELETE", timeoutMs: 5000 \}\)\.catch\(\(\) => \{\}\);/);
   assert.match(appSource, /switched to Fast Proxy and released Chromium/);
+  // A Chromium navigation that never settles must not leave the tab blank with
+  // the lane's only browser slot pinned to it.
+  assert.match(appSource, /const CHATGPT_CHROMIUM_DEADLINE_MS = 25000;/);
+  assert.match(appSource, /scheduleChatGptDeadline\(t, browserUrl\)/);
+  assert.match(appSource, /if \(!state\.tabs\.includes\(t\) \|\| t\.chatGptProxyHandoff \|\| !t\.browserSessionId\) return;\s*\n\s*chatGptHandoffToFastProxy\(t, t\.url, "deadline"\);/);
+  // While Chromium only clears the check there is no other surface, so the
+  // loading card has to stay up instead of being hidden by a status update.
+  assert.match(appSource, /const chatGptWaiting = isChatGPTFlowHost\(t\.url\) && !!t\.browserSessionId && !t\.chatGptProxyHandoff;/);
+  assert.match(appSource, /if \(!chatGptWaiting\) setLoading\(false\); else setLoading\(true, 30,/);
+  assert.match(appSource, /const chatGptCheck = isChatGPTFlowHost\(browserUrl\);/);
   assert.match(appSource, /if \(isChatGPTFlowHost\(t\.url\)\) \{\s*const label = \$\("remoteLoading"\)/);
   assert.match(appSource, /const softTimeoutMs = deferProxyForChatGPT \? CHATGPT_BOOTSTRAP_TIMEOUT_MS/);
   assert.match(appSource, /captureOnNavigate: !isChatGPTFlowHost\(browserUrl\)/);
