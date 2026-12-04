@@ -2460,9 +2460,17 @@ function renderError(t, kind, error) {
   }, t.url, {
     offerDirect: !tiktokTarget(t.url), returnToTikTok: canReturnToTikTok(t), app: VERSION
   });
-  f.addEventListener("load", () => {
-    const doc = localFrameDocument(f);
+  // The error page is script-free, so its actions are wired from here. The
+  // frame can be created, replaced or already loaded by the time this runs, so
+  // retry the wiring for a moment instead of trusting a single load event.
+  const wireErrorActions = () => {
+    const frame = frameFor(t);
+    if (!frame || frame.dataset.errorActions === "1") return true;
+    const doc = localFrameDocument(frame);
     const copy = doc?.getElementById("veyra-copy-error");
+    const retry = doc?.getElementById("veyra-local-retry");
+    if (!copy && !retry) return false;
+    frame.dataset.errorActions = "1";
     copy?.addEventListener("click", () => {
       const report = copy.dataset.report || "";
       if (!report) return;
@@ -2472,13 +2480,20 @@ function renderError(t, kind, error) {
       }, () => { copy.textContent = "Copy failed"; });
     });
     doc?.getElementById("veyra-local-options")?.addEventListener("click", () => returnToTikTok(t, load));
-    doc?.getElementById("veyra-local-retry")?.addEventListener("click", () => {
-      if (frameFor(t) !== f || !state.tabs.includes(t)) return;
+    retry?.addEventListener("click", () => {
+      if (frameFor(t) !== frame || !state.tabs.includes(t)) return;
       t.escapeRecoveries = 0;
       if (activeTab() !== t) switchTab(t.id);
       void reload();
     });
-  }, { once: true });
+    return true;
+  };
+  f.addEventListener("load", wireErrorActions, { once: true });
+  wireErrorActions();
+  let errorWiringTries = 0;
+  const errorWiringTimer = setInterval(() => {
+    if (wireErrorActions() || ++errorWiringTries > 20) clearInterval(errorWiringTimer);
+  }, 200);
   if (activeTab() === t) { showFrameForTab(t); setLoading(false); }
   addLog("error", `Open failed: ${error?.message}`, { requestId: error?.requestId });
 }
