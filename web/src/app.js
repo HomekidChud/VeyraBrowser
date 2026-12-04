@@ -2462,6 +2462,15 @@ function renderError(t, kind, error) {
   });
   f.addEventListener("load", () => {
     const doc = localFrameDocument(f);
+    const copy = doc?.getElementById("veyra-copy-error");
+    copy?.addEventListener("click", () => {
+      const report = copy.dataset.report || "";
+      if (!report) return;
+      void copyText(report).then(() => {
+        copy.textContent = "Copied";
+        setTimeout(() => { if (copy.isConnected) copy.textContent = "Copy error details"; }, 1400);
+      }, () => { copy.textContent = "Copy failed"; });
+    });
     doc?.getElementById("veyra-local-options")?.addEventListener("click", () => returnToTikTok(t, load));
     doc?.getElementById("veyra-local-retry")?.addEventListener("click", () => {
       if (frameFor(t) !== f || !state.tabs.includes(t)) return;
