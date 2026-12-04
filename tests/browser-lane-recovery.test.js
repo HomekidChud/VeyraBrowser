@@ -24,3 +24,17 @@ test("the remote browser poll recovers SESSION_EXPIRED through the guarded lane-
   assert.match(appSource, /if \(e\.code === "SESSION_EXPIRED" && t\.browserLaneSessionId\)\s*\{\s*if \(await recoverExpiredBrowserLaneSession\(t, expectedId\)\) return;/);
   assert.match(appSource, /await openBrowserSession\(t, url, \{ background: true \}, current\)/);
 });
+
+test("ChatGPT starts Chromium without competing with a simultaneous proxy page load", () => {
+  assert.match(appSource, /const deferProxyForChatGPT = \/\(\^\|\\\.\)chatgpt\\\.com\$\/i\.test\(hostOf\(url\)\)/);
+  assert.match(appSource, /if \(deferProxyForChatGPT\) \{\s*t\.browserMode = "BROWSER_ENGINE";\s*frameFor\(t\)\?\.remove\(\);/);
+  assert.match(appSource, /leanFor\(url\) \|\| deferProxyForChatGPT \? 12000 : 25000/);
+  assert.match(appSource, /return switchToFastProxy\(t, url, session, t\.failoverReason\)/);
+});
+
+test("remote typing buffers printable characters and accepts normal KeyboardEvent.code values", () => {
+  assert.match(appSource, /pendingTypedText \+= e\.key/);
+  assert.match(appSource, /typingTimer = setTimeout\(flushTypedText, 18\)/);
+  assert.match(appSource, /e\.key\.length === 1 && !e\.ctrlKey && !e\.metaKey && !e\.altKey/);
+  assert.doesNotMatch(appSource, /e\.key\.length === 1 && !e\.code/);
+});

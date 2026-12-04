@@ -1441,8 +1441,14 @@ function ensureRemoteSurface() {
     };
   };
 
-  let inputQueue = [], sending = false;
+  let inputQueue = [], sending = false, pendingTypedText = "", typingTimer = null;
+  const flushTypedText = () => {
+    clearTimeout(typingTimer); typingTimer = null;
+    const text = pendingTypedText; pendingTypedText = "";
+    if (text) send({ type: "type", text });
+  };
   const send = payload => {
+    if (payload.type !== "type" && pendingTypedText) flushTypedText();
     const t = activeTab(), id = t?.browserSessionId;
     if (!id || displayedRemote !== id) return;
     const tail = inputQueue.at(-1);
@@ -1510,15 +1516,19 @@ function ensureRemoteSurface() {
     if (e.key === "F12" || e.target !== v || e.isComposing || e.key === "Dead" || e.key === "Process") return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") return;
     e.preventDefault();
-    if (e.key.length === 1 && !e.code && !e.ctrlKey && !e.metaKey && !e.altKey) send({ type: "type", text: e.key });
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      pendingTypedText += e.key;
+      clearTimeout(typingTimer);
+      typingTimer = setTimeout(flushTypedText, 18);
+    }
     else if (!["Control", "Meta", "Alt", "Shift"].includes(e.key)) {
       const key = [e.ctrlKey && "Control", e.metaKey && "Meta", e.altKey && "Alt", e.shiftKey && "Shift",
         /^(Key[A-Z]|Digit[0-9])$/.test(e.code) ? e.code : e.key === " " ? "Space" : e.key].filter(Boolean).join("+");
       send({ type: "key", key });
     }
   });
-  v.addEventListener("paste", e => { const text = e.clipboardData?.getData("text/plain"); if (text != null) { e.preventDefault(); send({ type: "type", text }); } });
-  v.addEventListener("compositionend", e => { if (e.data) send({ type: "type", text: e.data }); });
+  v.addEventListener("paste", e => { const text = e.clipboardData?.getData("text/plain"); if (text != null) { e.preventDefault(); flushTypedText(); send({ type: "type", text }); } });
+  v.addEventListener("compositionend", e => { if (e.data) { flushTypedText(); send({ type: "type", text: e.data }); } });
   return v;
 }
 function startRemoteFrames(t) {
@@ -2196,18 +2206,28 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
     if (strategy.forceBrowserHost) {
       t.loadStrategy = "browser"; t.renderWinner = ""; t.requiresBrowser = true;
 
+      const deferProxyForChatGPT = /(^|\.)chatgpt\.com$/i.test(hostOf(url));
+      // Do not load ChatGPT's heavyweight SPA in both Chromium and the proxy:
+      // competing app loads make both lanes slower. Chromium failure still
+      // switches to Fast Proxy below; other forced-browser hosts keep the
+      // existing immediate proxy fallback surface.
       if (loadFrame) {
-        t.browserMode = "FAST_PROXY";
-        const f = getOrCreateFrame(t);
-        f.removeAttribute("srcdoc");
-        f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-        f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
-        setProxyFrame(f, tabProxyUrl(t, url, "view", session.id, previousUrl));
-        if (activeTab() === t) showFrameForTab(t);
+        if (deferProxyForChatGPT) {
+          t.browserMode = "BROWSER_ENGINE";
+          frameFor(t)?.remove();
+        } else {
+          t.browserMode = "FAST_PROXY";
+          const f = getOrCreateFrame(t);
+          f.removeAttribute("srcdoc");
+          f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+          f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+          setProxyFrame(f, tabProxyUrl(t, url, "view", session.id, previousUrl));
+          if (activeTab() === t) showFrameForTab(t);
+        }
       }
       void raceChromium();
 
-      const softTimeoutMs = leanFor(url) ? 12000 : 25000;
+      const softTimeoutMs = leanFor(url) || deferProxyForChatGPT ? 12000 : 25000;
       t.loadGuard = setTimeout(() => {
         if (!t.renderWinner && t.url === url && state.tabs.includes(t)) {
           if (!t.browserSessionId) {
