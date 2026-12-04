@@ -37,7 +37,38 @@ const SERVER_CODE_MAP = {
   VPN_FAILED: "VEYRA_ERR_VPN_UNAVAILABLE",
   DOWNLOAD_FAILED: "VEYRA_ERR_DOWNLOAD_FAILED",
   NETWORK_ERROR: "VEYRA_ERR_OFFLINE",
-  FETCH_FAILED: "VEYRA_ERR_OFFLINE"
+  FETCH_FAILED: "VEYRA_ERR_OFFLINE",
+  PROXY_VIEW_ERROR: "VEYRA_ERR_SITE_UNREACHABLE",
+  PROXY_RESOURCE_ERROR: "VEYRA_ERR_SITE_UNREACHABLE"
+};
+
+/**
+ * Node/socket diagnostics and the proxy's own classification, so a DNS lookup
+ * that fails reads DNS_FAILURE whether the proxy or the browser lane noticed.
+ */
+const NETWORK_CODE_MAP = {
+  DNS_FAILURE: "VEYRA_ERR_DNS_FAILURE",
+  ENOTFOUND: "VEYRA_ERR_DNS_FAILURE",
+  EAI_AGAIN: "VEYRA_ERR_DNS_FAILURE",
+  EAI_FAIL: "VEYRA_ERR_DNS_FAILURE",
+  TLS_FAILURE: "VEYRA_ERR_TLS_FAILURE",
+  CERT_HAS_EXPIRED: "VEYRA_ERR_TLS_FAILURE",
+  DEPTH_ZERO_SELF_SIGNED_CERT: "VEYRA_ERR_TLS_FAILURE",
+  SELF_SIGNED_CERT_IN_CHAIN: "VEYRA_ERR_TLS_FAILURE",
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: "VEYRA_ERR_TLS_FAILURE",
+  ERR_TLS_CERT_ALTNAME_INVALID: "VEYRA_ERR_TLS_FAILURE",
+  EPROTO: "VEYRA_ERR_TLS_FAILURE",
+  TIMEOUT: "VEYRA_ERR_TIMEOUT",
+  ETIMEDOUT: "VEYRA_ERR_TIMEOUT",
+  UND_ERR_CONNECT_TIMEOUT: "VEYRA_ERR_TIMEOUT",
+  TOO_MANY_REDIRECTS: "VEYRA_ERR_TOO_MANY_REDIRECTS",
+  ERR_TOO_MANY_REDIRECTS: "VEYRA_ERR_TOO_MANY_REDIRECTS",
+  ECONNREFUSED: "VEYRA_ERR_SITE_UNREACHABLE",
+  EHOSTUNREACH: "VEYRA_ERR_SITE_UNREACHABLE",
+  ENETUNREACH: "VEYRA_ERR_SITE_UNREACHABLE",
+  ECONNRESET: "VEYRA_ERR_SITE_UNREACHABLE",
+  SITE_UNREACHABLE: "VEYRA_ERR_SITE_UNREACHABLE",
+  SITE_ERROR: "VEYRA_ERR_SITE_UNREACHABLE"
 };
 
 /**
@@ -287,8 +318,11 @@ export function codeFromStatus(status) {
 }
 
 /** Turn any server/lane code, or a raw status, into a Veyra code. */
-export function normalizeErrorCode({ code, status, kind } = {}) {
+export function normalizeErrorCode({ code, status, kind, upstreamCode, networkCode } = {}) {
+  const network = normalizeCode(networkCode) || normalizeCode(upstreamCode);
+  if (network && NETWORK_CODE_MAP[network]) return NETWORK_CODE_MAP[network];
   const server = normalizeCode(code);
+  if (server && NETWORK_CODE_MAP[server]) return NETWORK_CODE_MAP[server];
   if (server) {
     if (ERROR_CODES[server]) return server;
     if (SERVER_CODE_MAP[server]) return SERVER_CODE_MAP[server];
@@ -301,6 +335,7 @@ export function normalizeErrorCode({ code, status, kind } = {}) {
   if (kind === "blocked") return "VEYRA_ERR_SITE_BLOCKED";
   if (kind === "resource" || kind === "asset") return "VEYRA_ERR_ASSET_BLOCKED";
   if (kind === "lane") return "VEYRA_ERR_LANE_UNAVAILABLE";
+  if (kind === "network") return "VEYRA_ERR_SITE_UNREACHABLE";
   if (kind === "offline") return "VEYRA_ERR_OFFLINE";
   const byStatus = codeFromStatus(status);
   if (byStatus) return byStatus;
