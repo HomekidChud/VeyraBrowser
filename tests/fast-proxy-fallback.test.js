@@ -50,7 +50,8 @@ assert.match(appSource, /if \(!current\(\) \|\| result\?\.stale\) return;/, "sta
 
 assert.match(swSource, /cache\.put\(request, response\.clone\(\)\)\.catch\(\(\) => \{\}\)/, "cache writes must be failure-safe");
 assert.match(swSource, /return cached \|\| Response\.error\(\);/, "a network failure with no cached copy must return a network-error response");
-assert.match(swSource, /url\.searchParams\.has\("v"\)\) return cached;[\s\S]{0,55}const network = fetch/, "versioned scripts and styles avoid a network fetch on a warm load");
+assert.doesNotMatch(swSource, /url\.searchParams\.has\("v"\)\) return cached;/, "the shell cache must never pin code that a deploy replaced");
+assert.ok(swSource.includes("const isCode = /^(?:src|styles)"), "scripts and styles are revalidated against the network");
 assert.match(swSource, /return \(await cache\.match\("\.\/index\.html"\)\) \|\| Response\.error\(\);/, "offline shell cache misses still return a response");
 
 console.log("VeyraBrowser FAST_PROXY fallback checks passed");
