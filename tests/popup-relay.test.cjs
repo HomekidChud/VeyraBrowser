@@ -27,7 +27,7 @@ const path = require("node:path");
   assert.match(app, /d\.type === "veyra:popup-navigate" && d\.url/, "the app must handle veyra:popup-navigate");
 
   assert.match(app, /function relayIntoFrame\(tab, payload\)/, "relayIntoFrame must be defined");
-  assert.match(app, /f\.contentWindow\.postMessage\(payload, API_ORIGIN\)/, "the relay must postMessage into the frame");
+  assert.match(app, /f\.contentWindow\.postMessage\(payload, tabFrameOrigin\(tab\)\)/, "the relay must postMessage into the frame at the frame's own origin");
 
   assert.match(app, /tab\?\.popupOf && \/\^https\?:\/i\.test\(src\)/, "setFrameSrc must mark popup frame URLs");
   assert.match(app, /u\.searchParams\.set\("veyra_popup", "1"\)/, "the marker must be veyra_popup=1");

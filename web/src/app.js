@@ -1,5 +1,5 @@
 import {
-  API, BROWSER_API, API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
+  API, BROWSER_API, API_ORIGIN, BROWSER_API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
   settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin,
   engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED
 } from "./core.js?v=8.36.1-resilience";
@@ -1149,10 +1149,10 @@ function probeFrameForEscape(t) {
 
     if (!f.src || !/^https?:/i.test(f.src)) return;
     let origin = ""; try { origin = new URL(f.src, location.href).origin; } catch { return; }
-    if (origin !== API_ORIGIN) return;
+    if (!isVeyraFrameOrigin(origin)) return;
     const loadedAt = Date.now(), pageLoad = t.pageLoad, probe = {};
     t.escapeProbe = probe;
-    try { f.contentWindow?.postMessage?.({ type: "veyra:embed-probe" }, API_ORIGIN); } catch {}
+    try { f.contentWindow?.postMessage?.({ type: "veyra:embed-probe" }, origin); } catch {}
     setTimeout(() => {
       try {
         if (!state.tabs.includes(t) || t.view !== "page" || t.localPage || frameFor(t) !== f ||
@@ -1545,8 +1545,18 @@ function ensureRemoteSurface() {
   v.addEventListener("compositionend", e => { if (e.data) { flushTypedText(); send({ type: "type", text: e.data }); } });
   return v;
 }
+const CHATGPT_BOOTSTRAP_TIMEOUT_MS = 50000;
 function startRemoteFrames(t) {
   if (document.hidden || !isRemote(t) || t !== activeTab() || t.view !== "page") return;
+  // ChatGPT runs Chromium only to clear its bot check and export cookies. On a
+  // small lane a screencast never paints and the snapshot fallback competes
+  // with the page load for the same 0.15 CPU, so streaming it just starves the
+  // navigation the handoff is waiting for.
+  if (isChatGPTFlowHost(t.url)) {
+    const label = $("remoteLoading")?.querySelector("span");
+    if (label) label.textContent = "Preparing ChatGPT in Chromium…";
+    return;
+  }
   const id = t.browserSessionId;
   $("remoteSurface")?.classList.add("frame-active");
   if (displayedRemote !== id) {
@@ -1560,6 +1570,16 @@ function startRemoteFrames(t) {
   // surface stuck on "Waiting for frame…".
   const frameBase = t.browserLaneSessionId ? BROWSER_API : API;
   remoteFrames?.start(id, t.browserLaneSessionId || t.sessionId, streamPreset(settings.streamQuality), frameBase);
+}
+// A tab can be hosted by the primary server or by the browser lane. Both are
+// Veyra origins we control; a lane tab's proxy document lives on the lane, so
+// accepting only API_ORIGIN silently dropped its dom-ready, navigation and
+// challenge messages (which left ChatGPT stuck on the loading surface).
+function isVeyraFrameOrigin(origin) {
+  return !!origin && (origin === API_ORIGIN || origin === BROWSER_API_ORIGIN);
+}
+function tabFrameOrigin(tab) {
+  return tab?.browserLaneSessionId && BROWSER_API_ORIGIN ? BROWSER_API_ORIGIN : API_ORIGIN;
 }
 function tabProxyUrl(tab, url, mode = "view", primarySessionId = "", from = "") {
   const siteKey = host => String(host || "").split(".").slice(-2).join(".");
@@ -2248,10 +2268,16 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
       }
       void raceChromium();
 
-      const softTimeoutMs = leanFor(url) || deferProxyForChatGPT ? 12000 : 25000;
+      // A cold lane start is ~11s and the create request itself can take ~14s,
+      // so a 12s guard fired while the session was still being created and
+      // dropped ChatGPT into a cookie-less fast proxy: the blank page with the
+      // "Fast (limited)" label. Give the bootstrap room; a real failure still
+      // reaches the create error path.
+      const softTimeoutMs = deferProxyForChatGPT ? CHATGPT_BOOTSTRAP_TIMEOUT_MS : leanFor(url) ? 12000 : 25000;
       t.loadGuard = setTimeout(() => {
         if (!t.renderWinner && t.url === url && state.tabs.includes(t)) {
           if (!t.browserSessionId) {
+            if (t.browserStart) return;
             if (t.requiresBrowser) {
               t.failoverReason = "chromium_timeout";
               t.requiresBrowser = false;
@@ -2580,8 +2606,11 @@ async function refreshRemote(t, loop = false) {
       return;
     }
     if (advanceChatGPTProxyHandoff(t, {
-      url: s.canonicalUrl || t.url, status: s.status, navigationActive: s.navigationActive,
-      paintReady: remoteFrames?.hasPainted(expectedId) === true
+      url: s.canonicalUrl || t.url, status: s.status,
+      // Older servers omit the field; treat that as "still navigating" rather
+      // than handing off before the cookie export has run.
+      navigationActive: s.navigationActive !== false,
+      navigationFailed: s.navigationFailed === true
     })) {
       const browserId = t.browserSessionId;
       const handoffUrl = s.canonicalUrl || t.url;
@@ -2597,10 +2626,12 @@ async function refreshRemote(t, loop = false) {
         if (t.pageLoad !== pending.pageLoad) { t.chatGptProxyHandoffPending = null; return; }
         t.chatGptProxyHandoffPending = null;
         t.chatGptProxyHandoff = false; t.chatGptNormalSamples = 0;
-        if (frame === frameFor(t)) frame.removeAttribute("src");
-        addLog("warn", "Fast Proxy did not become ready; keeping the visible Chromium page and session active.");
-        refreshRemote(t, true);
-      }, 30000);
+        // The Chromium surface has no frames on this lane, so reverting to it
+        // would show a blank page. Leave the proxy document in place (it may
+        // still finish) and keep Chromium alive until the tab changes.
+        addLog("warn", "Fast Proxy is still loading; keeping the proxy document and the Chromium session.");
+        if (activeTab() === t) toast("ChatGPT is still loading through the fast proxy", { kind: "warn", ms: 4000 });
+      }, 45000);
       setFrameSrc(frame, tabProxyUrl(t, handoffUrl, "view", laneSessionId), t);
       addLog("info", "ChatGPT Chromium bootstrap painted; waiting for the Fast Proxy document before releasing Chromium.");
       return;
@@ -2743,7 +2774,7 @@ async function openBrowserSession(t, url, { background = false }, current) {
   const browserUrl = url;
   if (t.browserSessionId) {
     try {
-      const b = await api(`/api/browser/session/${encodeURIComponent(t.browserSessionId)}/navigate`, { json: { url: browserUrl, fastStart: !!background }, timeoutMs: 70000 });
+      const b = await api(`/api/browser/session/${encodeURIComponent(t.browserSessionId)}/navigate`, { json: { url: browserUrl, fastStart: !!background, captureOnNavigate: !isChatGPTFlowHost(browserUrl) }, timeoutMs: 70000 });
       if (!current()) return { stale: true };
       t.browserMode = "BROWSER_ENGINE"; t.youtubeEmbed = false; t.url = url || b.session.canonicalUrl || url;
       if (!background) { t.loading = false; if (activeTab() === t) showFrameForTab(t); }
@@ -2753,7 +2784,7 @@ async function openBrowserSession(t, url, { background = false }, current) {
   }
   let b;
   try {
-    b = await api("/api/browser/session", { json: { tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background }, timeoutMs: 45000 });
+    b = await api("/api/browser/session", { json: { tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background, captureOnNavigate: !isChatGPTFlowHost(browserUrl) }, timeoutMs: 45000 });
   } catch (e) {
     if (!current()) return { stale: true };
 
@@ -2775,7 +2806,7 @@ async function openBrowserSession(t, url, { background = false }, current) {
     await new Promise(r => setTimeout(r, 150));
     if (!current()) return { stale: true };
     try {
-      b = await api("/api/browser/session", { json: { tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background }, timeoutMs: 45000 });
+      b = await api("/api/browser/session", { json: { tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background, captureOnNavigate: !isChatGPTFlowHost(browserUrl) }, timeoutMs: 45000 });
     } catch (e2) {
       if (!current()) return { stale: true };
       if (browserEngineUnavailable(e2)) {
@@ -2879,7 +2910,7 @@ export async function stopLoad() {
 export function goHome() { const t = activeTab(); if (!t) return; if (settings.homepage) return go(settings.homepage); if (t.view === "page") teardownTab(t); else if (t.view === "search") stopSearch(t); Object.assign(t, { view: "newtab", url: "", title: "New tab", favicon: "", browserMode: "FAST_PROXY", browserSessionId: "", loading: false, renderWinner: "", loadStrategy: settings.runtime || "auto" }); pushTabHistory(t, "veyra:newtab"); renderTabs(); renderActive(); }
 export function pageCommand(type, payload = {}, t = activeTab()) {
   const f = frameFor(t); if (!f?.contentWindow || !t?.url) return false;
-  const targetOrigin = f.sandbox?.contains("allow-same-origin") ? API_ORIGIN : "*";
+  const targetOrigin = f.sandbox?.contains("allow-same-origin") ? tabFrameOrigin(t) : "*";
   try { f.contentWindow.postMessage({ type, ...payload }, targetOrigin); return true; } catch { return false; }
 }
 export function printPage() { const t = activeTab(); if (t?.view !== "page" || !t.url) { window.print(); return; } if (isRemote(t)) { window.open(`${API}/api/browser/session/${encodeURIComponent(t.browserSessionId)}/screenshot`, "_blank", "noopener"); return; } if (!pageCommand("veyra:print")) toast("This page can't be printed yet", { kind: "warn" }); }
@@ -4181,7 +4212,7 @@ function pageConsoleEntry(d, t) {
 }
 
 function relayIntoFrame(tab, payload) {
-  try { const f = frameFor(tab); if (!f?.contentWindow) return false; f.contentWindow.postMessage(payload, API_ORIGIN); return true; } catch { return false; }
+  try { const f = frameFor(tab); if (!f?.contentWindow) return false; f.contentWindow.postMessage(payload, tabFrameOrigin(tab)); return true; } catch { return false; }
 }
 function popupMessageOrigin(url) {
   try { const parsed = new URL(url); return /^https?:$/.test(parsed.protocol) ? parsed.origin : ""; } catch { return ""; }
@@ -4344,7 +4375,7 @@ async function handleMessage(e) {
   const d = e.data; if (!d || typeof d !== "object" || typeof d.type !== "string" || !d.type.startsWith("veyra:")) return;
 
   if (d.type === "veyra:open-direct-ping" || d.type === "veyra:open-direct") {
-    if (e.origin !== API_ORIGIN) return;
+    if (!isVeyraFrameOrigin(e.origin)) return;
     const source = tabForSource(e.source);
     if (!source || activeTab() !== source || frameFor(source)?.contentWindow !== e.source) return;
     if (tiktokTarget(source.url)) return; // Direct TikTok actions belong in its checked local panel.
@@ -4358,7 +4389,7 @@ async function handleMessage(e) {
     return;
   }
 
-  if (d.type === "veyra:embed-ping") { if (e.origin !== API_ORIGIN) return; ackEmbedPing(e); return; }
+  if (d.type === "veyra:embed-ping") { if (!isVeyraFrameOrigin(e.origin)) return; ackEmbedPing(e); return; }
   if (d.type === "veyra:console-lab:open-proxy") {
     const frame = $("consoleLabFrame");
     if (frame && e.source === frame.contentWindow && e.origin === location.origin &&
@@ -4495,7 +4526,7 @@ async function handleMessage(e) {
   }
 
   if (d.type === "veyra:popup-message" && d.popupId) {
-    if (e.origin !== API_ORIGIN) return;
+    if (!isVeyraFrameOrigin(e.origin)) return;
     const popup = state.tabs.find(x => x.popupOf === t.id && x.popupId === String(d.popupId));
     const origin = popupMessageOrigin(d.virtualUrl || t.url);
     if (popup && origin) relayIntoFrame(popup, { type: "veyra:relay-message", data: d.data, origin, from: "opener", popupId: String(d.popupId) });
@@ -4511,7 +4542,7 @@ async function handleMessage(e) {
   }
 
   if (d.type === "veyra:popup-self-close" || (d.type === "veyra:popup-close" && d.popupId)) {
-    if (e.origin !== API_ORIGIN) return;
+    if (!isVeyraFrameOrigin(e.origin)) return;
     const popup = d.type === "veyra:popup-self-close"
       ? (t.popupOf && frameFor(t)?.contentWindow === e.source ? t : null)
       : state.tabs.find(x => x.popupOf === t.id && x.popupId === String(d.popupId));
@@ -4520,7 +4551,7 @@ async function handleMessage(e) {
   }
 
   if (d.type === "veyra:popup-navigate" && d.url) {
-    if (e.origin !== API_ORIGIN) return;
+    if (!isVeyraFrameOrigin(e.origin)) return;
     const target = canonicalPopupUrl(d.url);
     const popup = state.tabs.find(x => x.popupOf === t.id && x.popupId === String(d.popupId));
     if (!target || !popup) return;
@@ -4577,8 +4608,8 @@ async function handleMessage(e) {
     // heavy sites (Roblox, The Verge) kept the loading screen up for 30s+ over
     // a page that was already usable. Reveal it as soon as the DOM is parsed.
     let fromRoot = false; try { fromRoot = frameFor(t)?.contentWindow === e.source; } catch {}
-    if (fromRoot && e.origin === API_ORIGIN && finishChatGptProxyHandoff(t, frameFor(t), d)) return;
-    if (fromRoot && e.origin === API_ORIGIN && t.view === "page" && t.loading) {
+    if (fromRoot && isVeyraFrameOrigin(e.origin) && finishChatGptProxyHandoff(t, frameFor(t), d)) return;
+    if (fromRoot && isVeyraFrameOrigin(e.origin) && t.view === "page" && t.loading) {
       t.loading = false; clearTimeout(t.loadGuard); clearTimeout(t.proxySlowTimer);
       if (activeTab() === t) setLoading(false);
       renderTabsSoon();
@@ -4589,7 +4620,7 @@ async function handleMessage(e) {
     const target = canonical(d.url); if (!target) return;
     if (d.source === "link-click") {
       let fromRoot = false; try { fromRoot = frameFor(t)?.contentWindow === e.source; } catch {}
-      if (fromRoot && e.origin === API_ORIGIN && target !== t.url) void navigate(target, { tab: t, push: true, activate: false });
+      if (fromRoot && isVeyraFrameOrigin(e.origin) && target !== t.url) void navigate(target, { tab: t, push: true, activate: false });
       return;
     }
     const opener = t.popupOf && state.tabs.find(tab => tab.id === t.popupOf);
@@ -4597,7 +4628,7 @@ async function handleMessage(e) {
     const keepYouTubeProxy = t.youtubeProxyUrl === t.url && isYouTubeUrl(target);
     const watchChanged = !keepYouTubeProxy && t.browserMode === "FAST_PROXY" && inlineYouTubeAllowed() && !!youtubeWatchId(target)
       && youtubeWatchId(target) !== youtubeWatchId(t.url);
-    if (target !== t.url && e.origin === API_ORIGIN && frameFor(t)?.contentWindow === e.source && (localPageKind(target, !keepYouTubeProxy) || watchChanged)) {
+    if (target !== t.url && isVeyraFrameOrigin(e.origin) && frameFor(t)?.contentWindow === e.source && (localPageKind(target, !keepYouTubeProxy) || watchChanged)) {
       const historyAction = String(d.source);
       if (watchChanged && historyAction === "history.popstate") {
         const i = t.history.lastIndexOf(target);
