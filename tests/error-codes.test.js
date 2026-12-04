@@ -95,7 +95,9 @@ assert.match(html, /Open original site/, "the error page offers the direct path"
 assert.match(appSource, /describeError\(\{[\s\S]{0,260}url/, "renderError resolves one code per failure");
 assert.match(appSource, /f\.setAttribute\("data-error-code", record\.code\)/, "the error frame exposes the code");
 assert.match(appSource, /VEYRA_ERR_ASSET_BLOCKED/, "a blocked asset gets its own code");
-assert.match(appSource, /getElementById\("veyra-copy-error"\)[\s\S]{0,220}copyText/, "the copy action is wired from the app, not the page");
+assert.match(appSource, /getElementById\("veyra-copy-error"\)[\s\S]{0,600}copyText\(report\)/, "the copy action is wired from the app, not the page");
+assert.match(appSource, /const wireErrorActions = \(\) => \{/, "the error actions are wired even if the load event was missed");
+assert.match(appSource, /errorWiringTimer = setInterval/, "wiring retries instead of trusting one load event");
 assert.match(appSource, /statusLeft"\)\.dataset\.copy/, "the status bar carries the same report");
 assert.match(appSource, /normalizeErrorCode\(\{ status: d\.status \}\)/, "proxy statuses map to codes");
 assert.match(appSource, /error-codes\.js\?v=\d+/, "the code module is loaded with a cache token");
