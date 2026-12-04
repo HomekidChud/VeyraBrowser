@@ -44,6 +44,33 @@ const MODES = {
 const statusDate = value => value ? new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Deployment defaults";
 const badge = (label, tone) => `<span class="adm-badge ${tone}"><i aria-hidden="true"></i>${esc(label)}</span>`;
 
+export function normalizeMetricsHistory(data = {}) {
+  const samples = Array.isArray(data.samples) ? data.samples : [];
+  return samples.map((x, i) => ({
+    at: Date.parse(x.at) || i,
+    rssMb: Number(x.rssMb) || 0, heapUsedMb: Number(x.heapUsedMb) || 0,
+    proxySessions: Number(x.proxySessions) || 0, browserSessions: Number(x.browserSessions) || 0,
+    browserMaxSessions: Number(x.browserMaxSessions) || 0, requestsPerSec: Number(x.requestsPerSec) || 0,
+    errorsPerSec: Number(x.errorsPerSec) || 0, activeCrawls: Number(x.activeCrawls) || 0,
+    queueDepth: Number(x.queueDepth) || 0, browserLeaseExpiring: Number(x.browserLeaseExpiring) || 0,
+    browserMetrics: x.browserMetrics && typeof x.browserMetrics === "object" ? x.browserMetrics : {}
+  }));
+}
+
+function metricChart(title, samples, keys, colors, suffix = "") {
+  const w = 680, h = 170, pad = 26;
+  const values = samples.flatMap(s => keys.map(k => Number(s[k]) || 0));
+  const max = Math.max(1, ...values), min = Math.min(0, ...values);
+  const x = i => pad + (samples.length < 2 ? 0 : i * (w - pad * 2) / (samples.length - 1));
+  const y = v => h - pad - ((v - min) / Math.max(1, max - min)) * (h - pad * 2);
+  const paths = keys.map((key, ki) => {
+    const d = samples.map((s, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(Number(s[key]) || 0).toFixed(1)}`).join(" ");
+    return `<path d="${d}" stroke="${colors[ki] || "currentColor"}"/><span class="adm-chart-key" style="--chart-color:${colors[ki] || "currentColor"}">${esc(key)}${suffix}</span>`;
+  });
+  const legend = keys.map((key, i) => `<span class="adm-chart-key" style="--chart-color:${colors[i] || "currentColor"}"><i></i>${esc(key)}</span>`).join("");
+  return `<section class="adm-chart"><header><h3>${esc(title)}</h3><div class="adm-chart-legend">${legend}</div></header><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(title)}">${[1,2,3].map(n => `<line x1="${pad}" x2="${w-pad}" y1="${(n*h/4).toFixed(1)}" y2="${(n*h/4).toFixed(1)}"/>`).join("")}${paths.map(p => p.split("<span")[0]).join("")}</svg><div class="adm-chart-meta"><span>max ${Math.round(max * 10) / 10}${esc(suffix)}</span><span>${samples.length ? new Date(samples[0].at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "No samples"} → ${samples.length ? new Date(samples.at(-1).at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : "—"}</span></div></section>`;
+}
+
 export function renderAdmin(section = "") {
   if (!hooks.canOpenAdminPanel?.()) return;
   if (section && TABS.some(([id]) => id === section)) currentTab = section;
@@ -278,13 +305,15 @@ async function tabWaitlist(body, offset = 0, issued = null) {
 }
 
 async function tabOverview(body) {
-  const [sys, sess, cast, renew, challenge, robots] = await Promise.allSettled([
+  const [sys, sess, cast, renew, challenge, robots, history] = await Promise.allSettled([
     api("/api/debug/system"), api("/api/sessions"), api("/api/cast/stats"), api("/api/renew/report"),
-    api("/api/challenge/status"), api("/api/robots/status")
+    api("/api/challenge/status"), api("/api/robots/status"), api(`/api/debug/metrics-history?limit=${body.dataset.metricsRange || 180}`)
   ]);
   if (!body.isConnected) return;
   if (sys.status === "rejected") throw sys.reason;
   const s = sys.value || {}, se = sess.value || {}, cs = cast.value || {}, rn = renew.value || {}, ch = challenge.value || {}, ro = robots.value || {};
+  const metrics = normalizeMetricsHistory(history.status === "fulfilled" ? history.value : {});
+  const issueData = history.status === "fulfilled" ? history.value?.issues || {} : {};
   const mem = s.memory || {};
   body.innerHTML = `
     <div class="dev-grid">
@@ -310,7 +339,14 @@ async function tabOverview(body) {
       ${card("Challenges solved", ch.solved ?? ch.count ?? "—")}
       ${card("Neural robots", `${ro.totalWorkers ?? "—"} workers · ${ro.active ?? 0} active`)}
       ${card("Pages crawled", ro.totalPagesCrawled ?? "—")}
-    </div></div>`;
+    </div></div>
+    <section class="adm-panel adm-telemetry"><header class="adm-telemetry-head"><div><div class="adm-kicker">LIVE TELEMETRY</div><h2>Operations graph</h2><p>Bounded, redacted samples for capacity, performance, leases, failover and experienced errors.</p></div><div class="adm-actions"><label class="adm-chart-control">Range <select class="input" id="admMetricRange"><option value="60">10 min</option><option value="180" selected>30 min</option><option value="720">2 hr</option></select></label><button class="btn ghost sm" id="admMetricRefresh">Refresh graph</button></div></header>
+      ${metrics.length ? `<div class="adm-chart-grid">${metricChart("Memory", metrics, ["rssMb", "heapUsedMb"], ["#8fb0f0", "#6fd3a0"], " MB")}${metricChart("Sessions & Chromium", metrics, ["proxySessions", "browserSessions", "browserMaxSessions"], ["#8fb0f0", "#f0c46b", "#a9b2c1"])}${metricChart("Traffic & work", metrics, ["requestsPerSec", "errorsPerSec", "queueDepth"], ["#6fd3a0", "#ff7b7b", "#b59cff"])}${metricChart("Lease health", metrics, ["browserLeaseExpiring", "activeCrawls"], ["#f0c46b", "#8fb0f0"])} </div>` : `<div class="empty"><b>No telemetry samples yet</b><span>The graph will populate after the next server sample.</span></div>`}
+      <div class="adm-ops-summary"><div>${badge(issueData.critical ? "Critical memory pressure" : issueData.pressure ? "Memory pressure" : "Runtime healthy", issueData.critical ? "warn" : issueData.pressure ? "warn" : "ok")}</div><div><b>Recent backend errors</b>${(issueData.recentErrors || []).slice(0, 8).map(x => `<div class="adm-error-row"><time>${new Date(x.at || Date.now()).toLocaleTimeString([], {hour12: false})}</time><span>${esc(x.source || "SYSTEM")}</span><p>${esc(x.message || "")}</p></div>`).join("") || `<span class="muted">No categorized errors in the retained window.</span>`}</div></div>
+    </section>`;
+  const range = $("admMetricRange");
+  if (range) { range.value = body.dataset.metricsRange || "180"; range.onchange = e => { body.dataset.metricsRange = e.target.value; refreshAdmin(true); }; }
+  $("admMetricRefresh")?.addEventListener("click", () => refreshAdmin(true));
 }
 
 async function tabSessions(body) {

@@ -68,7 +68,10 @@
 .adm-queue-row b{overflow-wrap:anywhere}
 #admQueueStatus:not(:empty){background:var(--bg-2);padding:12px;border-radius:8px;margin-bottom:10px;overflow-wrap:anywhere}
 .adm-console .table-wrap{max-width:100%;overflow:auto;overscroll-behavior:contain}
+.adm-telemetry{margin-top:16px}.adm-telemetry-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}.adm-telemetry-head h2{margin-bottom:4px}.adm-chart-control{display:inline-flex;align-items:center;gap:7px;color:var(--text-2);font-size:.82rem}.adm-chart-control select{width:auto}
+.adm-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}.adm-chart{min-width:0;border:1px solid var(--line);border-radius:11px;background:var(--bg-2);padding:12px}.adm-chart header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 6px}.adm-chart h3{margin:0;font-size:.92rem}.adm-chart svg{display:block;width:100%;height:auto;min-height:130px;color:var(--line-2)}.adm-chart svg line{stroke:currentColor;stroke-width:1;stroke-dasharray:3 4}.adm-chart svg path{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.adm-chart-legend{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}.adm-chart-key{display:inline-flex;align-items:center;gap:4px;color:var(--text-2);font-size:.7rem}.adm-chart-key i{width:7px;height:7px;border-radius:50%;background:var(--chart-color)}.adm-chart-meta{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:.7rem}.adm-ops-summary{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;border-top:1px solid var(--line);margin-top:16px;padding-top:14px}.adm-error-row{display:grid;grid-template-columns:70px 84px minmax(0,1fr);gap:8px;align-items:baseline;padding:5px 0;border-top:1px solid var(--line);font-size:.75rem}.adm-error-row time,.adm-error-row span{color:var(--muted);font-family:var(--font-mono)}.adm-error-row p{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.adm-ops-summary>b{font-size:.86rem}
 @media(max-width:800px){.adm-board{grid-template-columns:minmax(0,1fr)}.adm-side{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:800px){.adm-chart-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){
   #adminPanel{padding:14px 12px}
   .adm-side{grid-template-columns:minmax(0,1fr)}
@@ -86,6 +89,7 @@
   .adm-queue-row{grid-template-columns:minmax(0,1fr) auto}
   .adm-queue-row .adm-actions{grid-column:1/-1}
   .adm-console .btn{min-height:40px}
+  .adm-ops-summary{grid-template-columns:minmax(0,1fr)}.adm-error-row{grid-template-columns:60px 64px minmax(0,1fr)}.adm-chart header{align-items:flex-start;flex-direction:column}.adm-chart-legend{justify-content:flex-start}
 }
 :root{
   --accent:#8fb0f0;
