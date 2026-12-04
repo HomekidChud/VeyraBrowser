@@ -2560,7 +2560,7 @@ async function refreshRemote(t, loop = false) {
       addLog("info", "Google session validated in Chromium; returning to FAST_PROXY.");
       return;
     }
-    if (advanceChatGPTProxyHandoff(t, { url: s.canonicalUrl || t.url, status: s.status })) {
+    if (advanceChatGPTProxyHandoff(t, { url: s.canonicalUrl || t.url, status: s.status, navigationActive: s.navigationActive })) {
       const browserId = t.browserSessionId;
       const handoffUrl = s.canonicalUrl || t.url;
       const laneSessionId = t.browserLaneSessionId || t.sessionId;
