@@ -44,7 +44,8 @@ function ensureAdminModule() {
 import { isYouTubeUrl, normalizeYouTubeUrl, youtubeEmbedUrl, youtubeFallbackHtml, youtubeWatchId, wireYouTubeDesk } from "./youtube.js?v=5";
 import { nowGameMarkup, nowGameUrl } from "./game-launch.js?v=2";
 import { mountTikTokPlayer, resolveSharedTikTokPost, tiktokTarget, tiktokPlayerPage, normalizeTikTokNavigation } from "./tiktok.js?v=9";
-import { DIRECT_SITE_NOTICE, SLOW_PROXY_NOTICE, originalSiteUrl, proxyStatusNotice, siteLoadErrorMarkup } from "./site-recovery.js?v=3";
+import { DIRECT_SITE_NOTICE, SLOW_PROXY_NOTICE, originalSiteUrl, proxyStatusNotice, siteLoadErrorMarkup } from "./site-recovery.js?v=4";
+import { describeError, errorReportText, normalizeErrorCode } from "./error-codes.js?v=1";
 import { isXnxxVideoPage } from "./video-routing.js?v=1";
 import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
 
@@ -984,7 +985,10 @@ export function updateIdentity() {
   $("starBtn").classList.toggle("on", !!bm); $("starBtn").disabled = !(t.view === "page" && t.url);
   $("zoomChip").classList.toggle("hidden", !(t.view === "page" && t.zoom !== 1)); $("zoomChip").textContent = Math.round(t.zoom * 100) + "%";
   const directPlayer = t.localPage === "youtube" || (t.localPage === "tiktok" && tiktokTarget(t.url)?.player);
-  $("statusLeft").textContent = t.view === "page" ? (t.loading ? `Loading ${hostOf(t.url)}…` : t.url ? `${directPlayer ? "Direct player" : t.localPage ? "Direct launch" : t.browserMode === "BROWSER_ENGINE" ? "Chromium" : t.failoverReason ? "Fast mode (limited)" : "Fast proxy"} · ${hostOf(t.url)}` : "Ready") : INTERNAL[t.view]?.title || "Ready";
+  const statusText = t.view === "page" ? (t.loading ? `Loading ${hostOf(t.url)}…` : t.url ? `${directPlayer ? "Direct player" : t.localPage ? "Direct launch" : t.browserMode === "BROWSER_ENGINE" ? "Chromium" : t.failoverReason ? "Fast mode (limited)" : "Fast proxy"} · ${hostOf(t.url)}` : "Ready") : INTERNAL[t.view]?.title || "Ready";
+  $("statusLeft").textContent = t.errorCode ? `${t.errorCode} · ${statusText}` : statusText;
+  $("statusLeft").dataset.copy = t.errorCode ? t.errorReport || "" : "";
+  $("statusLeft").title = t.errorCode ? "Click to copy error details" : "";
 
   document.title = t.view === "page" && t.title && t.title !== "New tab" ? `${t.title} — Veyra` : "Veyra";
 
@@ -1022,7 +1026,18 @@ function dismissChallengeNotice(tabId) {
   renderChallengeNotice();
 }
 function challengeNoticeCopy(notice) {
+  const base = challengeNoticeBase(notice);
+  const suffix = notice?.code ? ` (${notice.code})` : "";
+  return { ...base, body: `${base.body}${suffix}` };
+}
+function challengeNoticeBase(notice) {
   const host = hostOf(notice.url);
+  if (notice.asset) {
+    return {
+      title: "This site blocked its own files",
+      body: `${host} refused to send part of the page Veyra's proxy asked for, so it cannot finish loading here. Opening the original site loads it fully.`
+    };
+  }
   if (notice.kind === "unreachable") {
     return {
       title: "The site could not be reached through Veyra",
@@ -2098,7 +2113,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   const resolvedDisplayUrl = suppliedDisplayUrl || t.sourceDisplayAliases.get(url) || (t.url === url ? validateSourceDisplayUrl(t.displayUrl, url, API_ORIGIN) : "");
   if (settings.autoStopPrevious && t.jobId && !t.done) stopJob(t.jobId).catch(() => {});
   if (t.poll) clearInterval(t.poll); t.poll = null; clearTimeout(t.browserPoll); clearTimeout(t.googleAuthValidationTimer); t.googleAuthValidationTimer = null; clearTimeout(t.loadGuard); clearTimeout(t.crawlerStartTimer); clearTimeout(t.combinedGraceTimer); t.crawlerStartTimer = null; t.combinedGraceTimer = null;
-  Object.assign(t, { url, displayUrl: resolvedDisplayUrl, view: "page", title: t.title && t.url && hostOf(t.url) === hostOf(url) ? t.title : hostOf(url), jobId: null, done: false, resources: [], links: [], selectedResource: -1, remoteLogIds: new Set(), readerOpen: false, requiresBrowser: false, youtubeEmbed: false, localPage: "", loading: true, browserStatus: "", loadStrategy: settings.runtime || "auto", renderWinner: "", challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false, chatGptNormalSamples: 0, chatGptProxyHandoff: false, googleAuthFlow: googleAuth ? createGoogleAuthFlow({ startUrl: url, returnOrigin: t.googleAuthReturnOrigin || "" }) : null });
+  Object.assign(t, { url, displayUrl: resolvedDisplayUrl, view: "page", title: t.title && t.url && hostOf(t.url) === hostOf(url) ? t.title : hostOf(url), jobId: null, done: false, resources: [], links: [], selectedResource: -1, remoteLogIds: new Set(), readerOpen: false, requiresBrowser: false, youtubeEmbed: false, localPage: "", loading: true, browserStatus: "", loadStrategy: settings.runtime || "auto", renderWinner: "", challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false, chatGptNormalSamples: 0, chatGptProxyHandoff: false, errorCode: "", errorReport: "", googleAuthFlow: googleAuth ? createGoogleAuthFlow({ startUrl: url, returnOrigin: t.googleAuthReturnOrigin || "" }) : null });
   if (!settings.preserveLog) { t.console = []; t.network = []; }
   rejectTab(t.id); hooks.dt?.onNavigate(t);
   const active = activeTab() === t;
@@ -2422,15 +2437,27 @@ function renderError(t, kind, error) {
   t.view = "page"; t.loading = false;
   if (t.browserSessionId) void stopBrowserSession(t);
   t.browserMode = "FAST_PROXY";
-  const titles = { server: "Veyra couldn't reach its server", unsupported: "This page can't be opened in Veyra", invalid: "That address isn't valid" };
+  // One code per failure, the way a real browser reports net::ERR_*: the tab,
+  // the page and any bug report all name the same thing.
+  const record = describeError({
+    code: error?.code, status: error?.status, kind,
+    detail: error?.message, requestId: error?.requestId, url: t.url
+  });
+  t.errorCode = record.code;
+  t.errorReport = errorReportText(record, { app: `Veyra ${VERSION}` });
+  addLog("warn", `${record.code} · ${hostOf(t.url)} · ${record.title}`, { requestId: record.requestId });
   frameFor(t)?.remove();
   const f = getOrCreateFrame(t);
   f.setAttribute("data-site-error", "");
+  f.setAttribute("data-error-code", record.code);
   f.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
   f.removeAttribute("allow");
   const load = t.pageLoad;
-  f.srcdoc = siteLoadErrorMarkup(titles[kind] || "The page could not be displayed", error, t.url, {
-    offerDirect: !tiktokTarget(t.url), returnToTikTok: canReturnToTikTok(t)
+  f.srcdoc = siteLoadErrorMarkup(record.title, {
+    message: record.message, hint: record.hint, code: record.code, requestId: record.requestId,
+    report: t.errorReport
+  }, t.url, {
+    offerDirect: !tiktokTarget(t.url), returnToTikTok: canReturnToTikTok(t), app: VERSION
   });
   f.addEventListener("load", () => {
     const doc = localFrameDocument(f);
@@ -4460,13 +4487,16 @@ async function handleMessage(e) {
   }
   if (d.type === "veyra:proxy-status") {
     const notice = proxyStatusNotice(d.status);
+    const statusCode = notice ? normalizeErrorCode({ status: d.status }) : "";
     if (notice && e.origin === API_ORIGIN && e.source === frameFor(t)?.contentWindow && t.view === "page"
         && !t.localPage && !isRemote(t) && t.sessionId && d.sessionId === t.sessionId
         && originalSiteUrl(d.pageUrl) === originalSiteUrl(t.url) && t.proxyStatusLoad !== t.pageLoad) {
       t.proxyStatusLoad = t.pageLoad;
       clearTimeout(t.proxySlowTimer);
-      if (activeTab() === t) showSiteRecovery(t, notice);
-      else t.pendingProxyNotice = { load: t.pageLoad, reason: notice };
+      t.errorCode = statusCode;
+      const lined = statusCode ? `${notice} (${statusCode})` : notice;
+      if (activeTab() === t) showSiteRecovery(t, lined);
+      else t.pendingProxyNotice = { load: t.pageLoad, reason: lined };
     }
     return;
   }
@@ -4586,8 +4616,13 @@ async function handleMessage(e) {
     state.challengeNotice = {
       tabId: t.id, url: u, at: Date.now(),
       kind: d.kind === "turnstile" ? "turnstile" : d.kind === "unreachable" ? "unreachable" : d.kind === "blocked" ? "blocked" : "cloudflare",
-      interactive: !!d.interactive, stalled: !!d.stalled, widgetMissing: !!d.widgetMissing
+      interactive: !!d.interactive, stalled: !!d.stalled, widgetMissing: !!d.widgetMissing,
+      // An asset the site refused gets its own code so the tab can say what
+      // actually happened instead of blaming a security check.
+      asset: !!d.resource,
+      code: d.resource ? "VEYRA_ERR_ASSET_BLOCKED" : normalizeErrorCode({ kind: d.kind === "blocked" ? "blocked" : "challenge", detail: "" })
     };
+    t.errorCode = state.challengeNotice.code;
     renderChallengeNotice();
     // Cloudflare only passes a check in a real browser, so hand the tab to the
     // browser lane instead of leaving the user staring at the proxy's copy of
@@ -4756,6 +4791,11 @@ function pushKeybindings(t) { const list = hooks.forwardableCombos?.(); if (list
 window.addEventListener("message", e => { handleMessage(e).catch(err => addLog("error", `Message handling failed: ${err.message}`)); });
 
 function wire() {
+  $("statusLeft")?.addEventListener("click", () => {
+    const report = $("statusLeft").dataset.copy;
+    if (!report) return;
+    void copyText(report).then(() => toast("Error details copied"), () => toast("Could not copy", { kind: "err" }));
+  });
   splitMobile.addEventListener("change", syncSplitFrames);
   ["pointerdown", "keydown", "wheel", "touchstart", "focus"].forEach(type => window.addEventListener(type, markUserActivity, { passive: true }));
   document.addEventListener("visibilitychange", () => {
