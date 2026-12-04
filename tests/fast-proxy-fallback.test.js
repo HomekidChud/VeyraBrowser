@@ -48,6 +48,8 @@ assert.match(appSource, /mediaDirectAllowed\(\) && settings\.youtubeInline !== f
 assert.match(appSource, /!INCOGNITO && !state\.vpn\.connected && !pendingVpnConnections && !settings\.vpnAutoProfile/, "private and VPN sessions stay on regular routes");
 assert.match(appSource, /if \(!current\(\) \|\| result\?\.stale\) return;/, "stale Chromium starts may not replace the direct page");
 
+assert.match(appSource, /state\.challengeNotice\?\.tabId === t\.id &&[\s\S]{0,520}dismissChallengeNotice\(t\.id\)/, "a real page title dismisses a check notice the tab has moved past (poxel.io kept claiming it was still verifying)");
+
 assert.match(swSource, /cache\.put\(request, response\.clone\(\)\)\.catch\(\(\) => \{\}\)/, "cache writes must be failure-safe");
 assert.match(swSource, /return cached \|\| Response\.error\(\);/, "a network failure with no cached copy must return a network-error response");
 assert.doesNotMatch(swSource, /url\.searchParams\.has\("v"\)\) return cached;/, "the shell cache must never pin code that a deploy replaced");

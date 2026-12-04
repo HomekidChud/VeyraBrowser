@@ -27,7 +27,7 @@ const navigateHandler = src.slice(src.indexOf('if (d.type === "veyra:navigate" &
 assert.ok(navigateHandler.length > 100, "the veyra:navigate handler must exist");
 assert.match(navigateHandler, /if \(String\(d\.source\)\.startsWith\("history\."\)\) \{[\s\S]*?fromRootFrame[\s\S]*?if \(!fromRootFrame\) return;/, "history events from nested frames must not hijack the tab URL");
 assert.match(navigateHandler, /const fromRootFrame = \(\(\) => \{ try \{ return frameFor\(t\)\?\.contentWindow === e\.source; \} catch \{ return false; \} \}\)\(\);\s*\n\s*if \(!fromRootFrame\) return;\s*\n\s*t\.url = target;/, "location.assign/replace events from nested frames must not hijack the tab URL");
-assert.match(navigateHandler, /let fromRootMessage = false; try \{ fromRootMessage = frameFor\(t\)\?\.contentWindow === e\.source; \} catch \{\}\s*\n\s*if \(fromRootMessage\) \{\s*\n\s*if \(d\.title\) t\.title = String\(d\.title\)/, "nested frames must not replace the browser tab title");
+assert.match(navigateHandler, /let fromRootMessage = false; try \{ fromRootMessage = frameFor\(t\)\?\.contentWindow === e\.source; \} catch \{\}\s*\n\s*if \(fromRootMessage\) \{\s*\n\s*if \(d\.title\) \{/, "nested frames must not replace the browser tab title");
 assert.match(navigateHandler, /if \(fromRootMessage\) \{[\s\S]*?if \(d\.favicon\) t\.favicon =/, "nested frames must not replace the browser favicon");
 
 const target = "https://example.com/watch?v=1&mode=full#start";

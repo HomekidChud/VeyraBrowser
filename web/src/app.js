@@ -4669,7 +4669,17 @@ async function handleMessage(e) {
     const sourceDisplayUrl = validateSourceDisplayUrl(d.veyraSourceUri, target, API_ORIGIN);
     let fromRootMessage = false; try { fromRootMessage = frameFor(t)?.contentWindow === e.source; } catch {}
     if (fromRootMessage) {
-      if (d.title) t.title = String(d.title).slice(0, 200);
+      if (d.title) {
+        const nextTitle = String(d.title).slice(0, 200);
+        t.title = nextTitle;
+        // The site's real title means any check reported earlier in this tab is
+        // behind us. Leaving the notice up claimed poxel.io was "still
+        // verifying this device" while the site's own loader was on screen.
+        if (state.challengeNotice?.tabId === t.id &&
+            !/just a moment|attention required|checking your browser|verifying you are human|security verification|access denied|request blocked/i.test(nextTitle)) {
+          dismissChallengeNotice(t.id);
+        }
+      }
       if (d.favicon) t.favicon = canonical(d.favicon) || "";
     }
     if (String(d.source).startsWith("history.")) {
