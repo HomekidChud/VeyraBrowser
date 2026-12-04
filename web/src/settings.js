@@ -7,6 +7,7 @@ import { settingsPins, settingSearchTerms, settingTextMatches } from "./settings
 import { BINDING_KEY_GROUPS, assignableBinding, buildShortcutBinding, shortcutClashes, storeShortcutKeys } from "./shortcuts-model.js?v=2";
 import { GUIDES } from "./settings-guides.js?v=1";
 import { SEARCH_PRIVACY, searchPrivacy } from "./search-privacy.js?v=1";
+import { normalizeApiUrl } from "./api-endpoints.js?v=8.48.2-challenge";
 
 let B;
 const SECTIONS = [
@@ -170,6 +171,10 @@ function vpnSection() {
 }
 function systemSection() {
   return section("system", "System and engine", "How Veyra loads pages.", `
+    ${select("serverMode", "Veyra server", "Automatic uses hosted Veyra. Custom is for your own HTTPS Render/VeyraServer deployment. Local is for VeyraServer running on this computer.", [["automatic", "Hosted Veyra (automatic)"], ["custom", "My Render / custom server"], ["local", "Local VeyraServer"]])}
+    ${settings.serverMode === "custom" ? `${text("customServerUrl", "Custom server URL", "Enter the public origin only, without /api. HTTPS is required for public servers.", "https://my-veyra.onrender.com", "url")}${text("customBrowserUrl", "Custom Chromium lane URL", "Optional. Leave empty when the same server has Chromium enabled; otherwise enter the separate browser-lane origin.", "https://my-veyra-browser.onrender.com", "url")}` : ""}
+    ${settings.serverMode === "local" ? `${text("localServerUrl", "Local server URL", "Default VeyraServer development URL.", "http://localhost:10000", "url")}${text("localBrowserUrl", "Local Chromium lane URL", "Optional. Leave empty to use the local server URL.", "http://localhost:10000", "url")}` : ""}
+    ${settings.serverMode !== "automatic" ? button("Apply server connection", "Validate the endpoint and reload Veyra using the selected server.", "applyServerConnection", "Apply and reload", "btn primary") : ""}
     ${toggle("youtubeInline", "Inline YouTube player", "Use YouTube’s official player in the video area on eligible watch pages. The player connects directly to YouTube and is off with Veyra VPN or private browsing.")}
     ${select("runtime", "Page loading strategy", "Choose the engines Veyra may use. Fast proxy is the recommended default: it renders most sites quickly without a heavyweight browser. The crawler accelerates the current page only: the proxy paints first, critical assets start early, then bounded discovery warms additional required assets without crawling the whole site during your session.", [["proxy", "Fast proxy (recommended)"], ["crawler", "Fast proxy + page accelerator"], ["combined", "All combined (fastest adaptive)"], ["auto", "Automatic"]])}
     ${CHROMIUM_TRY_DISABLED ? "" : toggle("browserFallback", "Allow Chromium fallback", "In Automatic and Proxy + crawler modes, use Chromium when the lightweight renderer cannot handle a site.")}
@@ -392,7 +397,7 @@ function setValue(el) {
     hooks.applyExtensionsToTab?.(B.activeTab());
     hooks.updateSessionPreferences?.().catch(e => toast(`Couldn't update active-session privacy controls: ${e.message}`, { kind: "err" }));
   }
-  if (["searchEngine", "startup", "extensionDeveloperMode"].includes(key)) render(B.activeTab()?.section || "");
+  if (["searchEngine", "startup", "extensionDeveloperMode", "serverMode"].includes(key)) render(B.activeTab()?.section || "");
   else toast("Setting saved", { ms: 1200 });
 }
 
@@ -488,6 +493,22 @@ async function act(a, el) {
     }
     case "reset": if (await confirmDialog("Reset settings?", "All settings go back to their defaults. Bookmarks, history and extensions are kept.", "Reset")) { resetSettings(); toast("Settings reset"); render(curSection()); } return;
     case "copyApi": return copyText(API);
+    case "applyServerConnection": {
+      const mode = settings.serverMode;
+      const api = mode === "local" ? normalizeApiUrl(settings.localServerUrl || "http://localhost:10000") : normalizeApiUrl(settings.customServerUrl);
+      const browser = mode === "local" ? normalizeApiUrl(settings.localBrowserUrl || api) : normalizeApiUrl(settings.customBrowserUrl || api);
+      if (!api || !browser) return toast(mode === "local" ? "Enter a valid localhost server URL." : "Enter a valid custom server URL and optional browser lane URL.", { kind: "err" });
+      const apiUrl = new URL(api), browserUrl = new URL(browser);
+      if (mode === "custom" && (apiUrl.protocol !== "https:" || browserUrl.protocol !== "https:")) return toast("Public custom servers must use HTTPS.", { kind: "err" });
+      const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+      if (mode === "local" && (!localHosts.has(apiUrl.hostname) || !localHosts.has(browserUrl.hostname))) return toast("Local mode only accepts localhost URLs.", { kind: "err" });
+      settings[mode === "local" ? "localServerUrl" : "customServerUrl"] = api;
+      settings[mode === "local" ? "localBrowserUrl" : "customBrowserUrl"] = browser;
+      saveSettings({ refresh: false });
+      toast("Server saved. Reloading Veyra…", { ms: 1800 });
+      setTimeout(() => location.reload(), 250);
+      return;
+    }
     case "applyPlan": {
       const plan = $("cfgPlan").value;
       try { await api("/api/config", { method: "PUT", json: { plan } }); toast(`Plan set to ${plan}. Restart the server to apply every limit.`); loadAdmin(); } catch (e) { toast(e.message, { kind: "err" }); } return;

@@ -1,6 +1,6 @@
 import { toast, clearNotifications } from "./notifications.js?v=2";
 import { APPEARANCE, STUDIO_LOCAL_KEYS } from "./studio-model.js?v=3";
-import { canAttemptFailover, findAlternativeApi } from "./api-endpoints.js?v=8.48.2-challenge";
+import { canAttemptFailover, findAlternativeApi, readUserServerConfig } from "./api-endpoints.js?v=8.48.2-challenge";
 export { toast, clearNotifications };
 
 export function bootParam(name) {
@@ -28,6 +28,8 @@ function deploymentApi() {
 export const API = deploymentApi();
 export const BROWSER_API = (() => {
   try {
+    const configured = readUserServerConfig();
+    if (configured.browser && configured.mode !== "automatic") return configured.browser;
     // Local development and testing need to point the browser lane at a local
     // server too; only loopback overrides are honoured, same rule as the API.
     const localPage = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
@@ -123,7 +125,8 @@ export const DEFAULT_SETTINGS = {
   sessionWarnings: true, autoRestartSession: false,
   downloadsOpenOnStart: true, downloadsMax: 200, historyMax: 1000,
   focusRings: false, linkUnderline: false,
-  runtime: "auto", confirmCloseWithCrawl: false, autoStopPrevious: true, requestTimeoutMs: 30000, browserFallback: true, settingsVersion: 6,
+  runtime: "auto", confirmCloseWithCrawl: false, autoStopPrevious: true, requestTimeoutMs: 30000, browserFallback: true,
+  serverMode: "automatic", customServerUrl: "", customBrowserUrl: "", localServerUrl: "http://localhost:10000", localBrowserUrl: "", settingsVersion: 7,
   consoleVerbosity: "debug", devRefreshMs: 1500, crawlerGlobalConcurrency: 24, crawlerHostConcurrency: 6,
   devtoolsDock: "bottom", devtoolsSize: 0.42, preserveLog: false, captureBodies: true,
   extensionDeveloperMode: false, shortcuts: {}, adminToken: "", vpnAutoProfile: "", ntpTiles: null,
@@ -179,9 +182,17 @@ export function migrateSettings(obj) {
     delete obj.wifiPass;
     obj.settingsVersion = 6;
   }
+  if (Number(obj.settingsVersion) < 7) {
+    if (!["automatic", "custom", "local"].includes(obj.serverMode)) obj.serverMode = "automatic";
+    if (obj.customServerUrl == null) obj.customServerUrl = "";
+    if (obj.customBrowserUrl == null) obj.customBrowserUrl = "";
+    if (obj.localServerUrl == null) obj.localServerUrl = "http://localhost:10000";
+    if (obj.localBrowserUrl == null) obj.localBrowserUrl = "";
+    obj.settingsVersion = 7;
+  }
   return obj;
 }
-{ const stored = load("veyra-settings", null); if (stored && (Number(stored.settingsVersion) || 0) < 6) { Object.assign(settings, migrateSettings(stored)); delete settings.clearOnSessionEnd; delete settings.wifiPass; save("veyra-settings", settings); } }
+{ const stored = load("veyra-settings", null); if (stored && (Number(stored.settingsVersion) || 0) < 7) { Object.assign(settings, migrateSettings(stored)); delete settings.clearOnSessionEnd; delete settings.wifiPass; save("veyra-settings", settings); } }
 { const stored = load("veyra-settings", null); if (stored && ("wifiPass" in stored || "clearOnSessionEnd" in stored)) save("veyra-settings", settings); }
 export function saveSettings({ refresh = true } = {}) { save("veyra-settings", settings); if (refresh) hooks.onSettingsChanged?.(); hooks.scheduleSync?.(); }
 export function resetSettings() { for (const k of Object.keys(settings)) delete settings[k]; Object.assign(settings, DEFAULT_SETTINGS); saveSettings(); }

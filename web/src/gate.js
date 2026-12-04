@@ -27,7 +27,14 @@
     } catch { return "https://veyraserver-xscy.onrender.com"; }
   };
   const API_ORIGIN = apiFromMeta();
-  const BROWSER_API_ORIGIN = (() => { try { return new URL(document.querySelector('meta[name="veyra-browser-api"]')?.content || "https://veyra-browser-lane.onrender.com").origin; } catch { return "https://veyra-browser-lane.onrender.com"; } })();
+  const BROWSER_API_ORIGIN = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("veyra-settings") || "{}");
+      const configured = saved.serverMode === "local" ? (saved.localBrowserUrl || saved.localServerUrl || "http://localhost:10000")
+        : saved.serverMode === "custom" ? (saved.customBrowserUrl || saved.customServerUrl || "") : "";
+      return new URL(configured || document.querySelector('meta[name="veyra-browser-api"]')?.content || "https://veyra-browser-lane.onrender.com").origin;
+    } catch { return "https://veyra-browser-lane.onrender.com"; }
+  })();
   const token = () => { try { return localStorage.getItem(GATE_KEY) || ""; } catch { return ""; } };
   const authStore = () => {
     const query = new URLSearchParams(location.search);

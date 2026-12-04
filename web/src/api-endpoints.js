@@ -33,6 +33,22 @@ export function normalizeApiUrl(raw) {
   }
 }
 
+/** Read the optional normal-user server choice before the main app imports. */
+export function readUserServerConfig(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  let raw = null;
+  try { raw = JSON.parse(storage?.getItem?.("veyra-settings") || "null"); } catch {}
+  const mode = ["automatic", "custom", "local"].includes(raw?.serverMode) ? raw.serverMode : "automatic";
+  if (mode === "local") {
+    const api = normalizeApiUrl(raw?.localServerUrl || "http://localhost:10000");
+    return api ? { mode, api, browser: normalizeApiUrl(raw?.localBrowserUrl) || api } : { mode: "automatic", api: "", browser: "" };
+  }
+  if (mode === "custom") {
+    const api = normalizeApiUrl(raw?.customServerUrl);
+    return api ? { mode, api, browser: normalizeApiUrl(raw?.customBrowserUrl) || api } : { mode: "automatic", api: "", browser: "" };
+  }
+  return { mode, api: "", browser: "" };
+}
+
 export function parseEndpointList(raw) {
   if (Array.isArray(raw)) return unique(raw.map(normalizeApiUrl));
   return unique(String(raw || "").split(/[\s,]+/).map(normalizeApiUrl));
@@ -120,13 +136,14 @@ export async function loadFailoverConfig({
     } catch {}
   }
   const hinted = localHint(locationLike);
-  const primary = normalizeApiUrl(hinted || boot.apiBase || metaContent(doc, "veyra-api") || DEFAULT_API) || DEFAULT_API;
+  const user = readUserServerConfig(storage);
+  const primary = normalizeApiUrl(hinted || user.api || boot.apiBase || metaContent(doc, "veyra-api") || DEFAULT_API) || DEFAULT_API;
   const bootFallbacks = unique([
     ...parseEndpointList(boot.apiFallbacks),
     ...parseEndpointList(metaContent(doc, "veyra-api-fallbacks"))
   ]).filter(url => url !== primary);
   // A loopback hint (?veyra_api=) always wins; otherwise apply the device server pool.
-  const composed = hinted
+  const composed = hinted || user.api
     ? { primary, fallbacks: bootFallbacks, rotate: false }
     : composeCandidates({ bootPrimary: primary, bootFallbacks, pool: loadPool(storage), published: loadPublished(storage) });
   const failover = boot.apiFailover && typeof boot.apiFailover === "object" ? boot.apiFailover : {};

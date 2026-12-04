@@ -8,6 +8,7 @@ import {
   getActiveApi,
   loadFailoverConfig,
   normalizeApiUrl,
+  readUserServerConfig,
   probeApiEndpoint,
   selectApiEndpoint
 } from "../web/src/api-endpoints.js";
@@ -50,6 +51,15 @@ test("only HTTPS origins and loopback HTTP origins are accepted", () => {
   assert.equal(normalizeApiUrl("https://user:pass@veyra.example"), "");
   assert.equal(normalizeApiUrl("https://veyra.example/?x=1"), "");
   assert.equal(normalizeApiUrl("javascript:alert(1)"), "");
+});
+
+test("normal users can select a custom Render server or local server before boot", () => {
+  const custom = storage({ "veyra-settings": JSON.stringify({ serverMode: "custom", customServerUrl: "https://my-veyra.onrender.com/", customBrowserUrl: "https://my-browser.onrender.com/" }) });
+  assert.deepEqual(readUserServerConfig(custom), { mode: "custom", api: "https://my-veyra.onrender.com", browser: "https://my-browser.onrender.com" });
+  const local = storage({ "veyra-settings": JSON.stringify({ serverMode: "local", localServerUrl: "http://localhost:4000" }) });
+  assert.deepEqual(readUserServerConfig(local), { mode: "local", api: "http://localhost:4000", browser: "http://localhost:4000" });
+  const invalid = storage({ "veyra-settings": JSON.stringify({ serverMode: "custom", customServerUrl: "http://evil.example" }) });
+  assert.equal(readUserServerConfig(invalid).mode, "automatic");
 });
 
 test("health probes reject HTML, 503 and non-Veyra JSON", async () => {
