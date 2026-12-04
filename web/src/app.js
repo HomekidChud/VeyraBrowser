@@ -21,6 +21,7 @@ import { SEARCH_PRIVACY, searchPrivacy, masksSearchScope, allowsSearchResult } f
 import { blockPlaybackPopup, playbackPopupDecision, xhamsterPlaybackKey } from "./playback-popups.js?v=2";
 import { canPark, diagnosticsAllowed, performanceMode } from "./velocity-model.js?v=2";
 import { makeRemoteFrames, streamPreset } from "./remote-frames.js?v=1";
+import { createGoogleAuthFlow, advanceGoogleAuthFlow, googleAuthRedirectComplete, GOOGLE_AUTH_PHASES } from "./google-auth-flow.js?v=1";
 
 let castModulePromise = null;
 function ensureCastModule() {
@@ -2024,10 +2025,10 @@ function openCrawl(t, url, session, enabled = true) {
     return null;
   }).finally(() => { if (t.crawlToken === token) t.crawlToken = null; });
 }
-async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser = false, displayUrl = "", trackHistory = true, skipTikTokPlayer = false, useMediaProxy = false } = {}) {
+async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser = false, displayUrl = "", trackHistory = true, skipTikTokPlayer = false, useMediaProxy = false, allowAccount = false, googleAuth = false } = {}) {
   t.needsInitialLoad = false;
   t.velocityState = ""; t.pendingNavigation = null; t.queuedCrawler = null; t.crawlToken = null;
-  if (interceptAccount(url, t.url)) return;
+  if (!allowAccount && interceptAccount(url, t.url)) return;
   url = normalizeYouTubeUrl(url);
   url = normalizeTikTokNavigation(url);
   if (t.browserLaneSessionId && t.browserLaneHost && hostOf(url).split(".").slice(-2).join(".") !== t.browserLaneHost.split(".").slice(-2).join(".")) {
@@ -2050,8 +2051,8 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   if (suppliedDisplayUrl) t.sourceDisplayAliases.set(url, suppliedDisplayUrl);
   const resolvedDisplayUrl = suppliedDisplayUrl || t.sourceDisplayAliases.get(url) || (t.url === url ? validateSourceDisplayUrl(t.displayUrl, url, API_ORIGIN) : "");
   if (settings.autoStopPrevious && t.jobId && !t.done) stopJob(t.jobId).catch(() => {});
-  if (t.poll) clearInterval(t.poll); t.poll = null; clearTimeout(t.browserPoll); clearTimeout(t.loadGuard); clearTimeout(t.crawlerStartTimer); clearTimeout(t.combinedGraceTimer); t.crawlerStartTimer = null; t.combinedGraceTimer = null;
-  Object.assign(t, { url, displayUrl: resolvedDisplayUrl, view: "page", title: t.title && t.url && hostOf(t.url) === hostOf(url) ? t.title : hostOf(url), jobId: null, done: false, resources: [], links: [], selectedResource: -1, remoteLogIds: new Set(), readerOpen: false, requiresBrowser: false, youtubeEmbed: false, localPage: "", loading: true, browserStatus: "", loadStrategy: settings.runtime || "auto", renderWinner: "", challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false });
+  if (t.poll) clearInterval(t.poll); t.poll = null; clearTimeout(t.browserPoll); clearTimeout(t.googleAuthValidationTimer); t.googleAuthValidationTimer = null; clearTimeout(t.loadGuard); clearTimeout(t.crawlerStartTimer); clearTimeout(t.combinedGraceTimer); t.crawlerStartTimer = null; t.combinedGraceTimer = null;
+  Object.assign(t, { url, displayUrl: resolvedDisplayUrl, view: "page", title: t.title && t.url && hostOf(t.url) === hostOf(url) ? t.title : hostOf(url), jobId: null, done: false, resources: [], links: [], selectedResource: -1, remoteLogIds: new Set(), readerOpen: false, requiresBrowser: false, youtubeEmbed: false, localPage: "", loading: true, browserStatus: "", loadStrategy: settings.runtime || "auto", renderWinner: "", challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false, googleAuthFlow: googleAuth ? createGoogleAuthFlow({ startUrl: url, returnOrigin: t.googleAuthReturnOrigin || "" }) : null });
   if (!settings.preserveLog) { t.console = []; t.network = []; }
   rejectTab(t.id); hooks.dt?.onNavigate(t);
   const active = activeTab() === t;
@@ -2445,6 +2446,49 @@ async function recoverExpiredBrowserLaneSession(t, expectedId) {
   finally { if (t.browserLaneRecoveryPromise === work) t.browserLaneRecoveryPromise = null; }
 }
 
+function googleProxyFrame(t) {
+  const frame = getOrCreateFrame(t);
+  frame.removeAttribute("srcdoc");
+  frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+  frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+  setFrameSrc(frame, tabProxyUrl(t, t.url, "view", t.sessionId), t);
+  t.browserMode = "FAST_PROXY"; t.renderWinner = "proxy"; t.loading = false;
+  if (activeTab() === t) { showFrameForTab(t); setLoading(false); }
+}
+
+function scheduleGoogleValidation(t) {
+  if (!t.googleAuthFlow || t.googleAuthFlow.phase !== GOOGLE_AUTH_PHASES.FAST_PROXY_HANDOFF || t.googleAuthValidationTimer) return;
+  t.googleAuthValidationTimer = setTimeout(async () => {
+    t.googleAuthValidationTimer = null;
+    if (!state.tabs.includes(t) || !t.googleAuthFlow || t.googleAuthFlow.phase !== GOOGLE_AUTH_PHASES.FAST_PROXY_HANDOFF || !t.sessionId) return;
+    t.googleAuthFlow = advanceGoogleAuthFlow(t.googleAuthFlow, { url: t.url });
+    t.browserStatus = "GOOGLE_VALIDATING";
+    try {
+      const current = () => state.tabs.includes(t) && t.view === "page" && !!t.googleAuthFlow;
+      const result = await openBrowserSession(t, t.url, { background: true }, current);
+      if (!result?.ok || !current() || !t.browserSessionId) throw new Error("Chromium validation could not start.");
+      if (activeTab() === t) showFrameForTab(t);
+      refreshRemote(t, true);
+    } catch (error) {
+      t.googleAuthFlow = { ...t.googleAuthFlow, phase: GOOGLE_AUTH_PHASES.FAST_PROXY, validationError: error.message };
+      t.browserStatus = "GOOGLE_VALIDATION_DEFERRED";
+      googleProxyFrame(t);
+      addLog("warn", `Google Chromium validation deferred: ${error.message}`);
+    }
+  }, 250);
+}
+
+function handoffGoogleToProxy(t, browserId) {
+  t.googleAuthFlow = advanceGoogleAuthFlow(t.googleAuthFlow, { url: t.url, browserStatus: "NORMAL" });
+  if (!t.googleAuthFlow || t.googleAuthFlow.phase !== GOOGLE_AUTH_PHASES.FAST_PROXY_HANDOFF) return false;
+  t.googleAuthBrowserId = browserId; t.browserSessionId = ""; t.browserStatus = "GOOGLE_PROXY_HANDOFF";
+  clearTimeout(t.browserPoll);
+  if (displayedRemote === browserId) clearRemoteSurface();
+  googleProxyFrame(t); scheduleGoogleValidation(t);
+  addLog("info", `Google Chromium sign-in completed for ${hostOf(t.url)}; state exported to FAST_PROXY.`);
+  return true;
+}
+
 async function refreshRemote(t, loop = false) {
   if (!t?.browserSessionId || activeTab() !== t || t.view !== "page" || document.hidden) return;
   const expectedId = t.browserSessionId;
@@ -2477,6 +2521,22 @@ async function refreshRemote(t, loop = false) {
         addLog("info", `Security check completed on ${hostOf(t.url)}; keeping the Chromium page.`);
         toast("Verification complete", { ms: 3000 });
       }
+    }
+    if (t.googleAuthFlow?.phase === GOOGLE_AUTH_PHASES.CHROMIUM_SIGN_IN && s.status === "NORMAL" &&
+        googleAuthRedirectComplete(s.canonicalUrl || t.url, t.googleAuthFlow.returnOrigin)) {
+      handoffGoogleToProxy(t, expectedId);
+      return;
+    }
+    if (t.googleAuthFlow?.phase === GOOGLE_AUTH_PHASES.CHROMIUM_VALIDATION && s.status === "NORMAL") {
+      t.googleAuthFlow = advanceGoogleAuthFlow(t.googleAuthFlow, { url: s.canonicalUrl || t.url, browserStatus: s.status });
+      const validatedId = t.browserSessionId;
+      t.browserSessionId = ""; t.browserStatus = "GOOGLE_VALIDATED_PROXY";
+      clearTimeout(t.browserPoll);
+      if (displayedRemote === validatedId) clearRemoteSurface();
+      googleProxyFrame(t);
+      api(`/api/browser/session/${encodeURIComponent(validatedId)}`, { method: "DELETE", timeoutMs: 5000 }).catch(() => {});
+      addLog("info", "Google session validated in Chromium; returning to FAST_PROXY.");
+      return;
     }
     if (isCheckThenProxyHost(t.url) && t.browserSessionId && !t.checkProxyHandoff && s.status === "NORMAL") {
       // poxel.io needs real Chromium for its bot/verification checks, but its
@@ -2543,7 +2603,7 @@ async function refreshRemote(t, loop = false) {
   } finally {
     if (t.remoteStatusInFlight === expectedId) t.remoteStatusInFlight = null;
     if (loop && t.browserSessionId === expectedId && activeTab() === t && t.view === "page" && !document.hidden) {
-      t.browserPoll = setTimeout(() => refreshRemote(t, true), 1500);
+      t.browserPoll = setTimeout(() => refreshRemote(t, true), 750);
     }
   }
 }
@@ -2664,7 +2724,7 @@ async function openBrowserSession(t, url, { background = false }, current) {
 }
 async function stopBrowserSession(t) {
   if (!t?.browserSessionId) { if (t) t.browserMode = "FAST_PROXY"; if (activeTab() === t) clearRemoteSurface(); return; }
-  const id = t.browserSessionId; t.browserSessionId = ""; t.browserMode = "FAST_PROXY"; t.browserStatus = ""; clearTimeout(t.browserPoll);
+  const id = t.browserSessionId; t.browserSessionId = ""; t.browserMode = "FAST_PROXY"; t.browserStatus = ""; clearTimeout(t.browserPoll); clearTimeout(t.googleAuthValidationTimer); t.googleAuthValidationTimer = null;
   if (activeTab() === t) clearRemoteSurface();
   try { await api(`/api/browser/session/${encodeURIComponent(id)}`, { method: "DELETE" }); } catch {}
 }
@@ -4139,6 +4199,15 @@ function showAccountNotice(key, message, opts) {
   return dismiss;
 }
 
+function startGoogleChromiumAuth(t, targetUrl, returnOrigin = "") {
+  if (!t || !targetUrl) return;
+  t.googleAuthReturnOrigin = returnOrigin;
+  accountNotice?.dismiss?.();
+  addLog("info", `Starting Google sign-in in Chromium for ${returnOrigin || "a Google account"}.`);
+  toast("Google sign-in is opening in secure Chromium…", { kind: "info", ms: 3500 });
+  void loadInTab(t, targetUrl, { forceBrowser: true, loadFrame: true, allowAccount: true, googleAuth: true, record: null });
+}
+
 export function showAccountOptions(url = GOOGLE_SIGN_IN, from = "") {
   const target = accountDestination(url); if (!target) return false;
   if (target.provider === "GitHub") {
@@ -4164,13 +4233,15 @@ export function showAccountOptions(url = GOOGLE_SIGN_IN, from = "") {
     } catch {}
   }
   const dismiss = showAccountNotice(`google-account-${target.signup ? "signup" : "login"}-${original || "direct"}`, original
-    ? `To sign in to ${hostOf(original)} with Google, open that site directly and restart its sign-in. Google account sessions stay in that browser.`
-    : "Google handles your password and verification in a regular browser tab. Choose how to get there.", {
+    ? `To sign in to ${hostOf(original)} with Google, Veyra opens the relying site in Chromium, validates the callback, then returns to Fast Proxy.`
+    : "Google sign-in runs in Chromium first, then Veyra validates the session before returning to Fast Proxy.", {
     title, node: options
   });
   if (!options.isConnected) return true;
-  accountRow(options, { icon: "↗", title: "Continue in your browser", description: "Open a direct tab in your current browser, with no proxy in between.",
-    label: original ? `Open ${hostOf(original)}` : target.signup ? "Create on Google" : "Continue on Google", href: original || target.url, primary: true });
+  const owner = activeTab();
+  accountRow(options, { icon: "◇", title: "Continue securely in Chromium", description: "Use Veyra’s streamed Chromium session. Credentials stay inside that session; cookies are never exposed to the page.",
+    label: original ? `Sign in to ${hostOf(original)}` : target.signup ? "Create on Google" : "Continue on Google",
+    action: () => startGoogleChromiumAuth(owner, target.url, original), primary: true });
   accountRow(options, { icon: "☆", title: "Bookmark Google", description: "Save the official page to open directly next time.",
     label: "Add bookmark", action: () => { directAccountBookmark(target); dismiss?.(); } });
   accountRow(options, { icon: "↓", title: "Veyra Browser extension", description: "Open the download and install guide for Chrome and Edge.",
