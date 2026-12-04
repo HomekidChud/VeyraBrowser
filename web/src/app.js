@@ -22,6 +22,7 @@ import { blockPlaybackPopup, playbackPopupDecision, xhamsterPlaybackKey } from "
 import { canPark, diagnosticsAllowed, performanceMode } from "./velocity-model.js?v=2";
 import { makeRemoteFrames, streamPreset } from "./remote-frames.js?v=1";
 import { createGoogleAuthFlow, advanceGoogleAuthFlow, googleAuthRedirectComplete, GOOGLE_AUTH_PHASES } from "./google-auth-flow.js?v=1";
+import { advanceChatGPTProxyHandoff, isChatGPTFlowHost } from "./chatgpt-handoff.js?v=1";
 
 let castModulePromise = null;
 function ensureCastModule() {
@@ -1549,7 +1550,8 @@ function startRemoteFrames(t) {
 }
 function tabProxyUrl(tab, url, mode = "view", primarySessionId = "", from = "") {
   const siteKey = host => String(host || "").split(".").slice(-2).join(".");
-  const laneOwnsTab = !!tab?.browserLaneSessionId && (!tab.browserLaneHost || siteKey(hostOf(tab.url)) === siteKey(tab.browserLaneHost));
+  const sameChatGPTFlow = isChatGPTFlowHost(tab?.url) && isChatGPTFlowHost(tab?.browserLaneHost);
+  const laneOwnsTab = !!tab?.browserLaneSessionId && (!tab.browserLaneHost || siteKey(hostOf(tab.url)) === siteKey(tab.browserLaneHost) || sameChatGPTFlow);
   return proxyUrl(url, mode, laneOwnsTab ? tab.browserLaneSessionId : primarySessionId, from, laneOwnsTab ? BROWSER_API : API);
 }
 function releaseBrowserLaneSession(tab) {
@@ -2062,7 +2064,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   const resolvedDisplayUrl = suppliedDisplayUrl || t.sourceDisplayAliases.get(url) || (t.url === url ? validateSourceDisplayUrl(t.displayUrl, url, API_ORIGIN) : "");
   if (settings.autoStopPrevious && t.jobId && !t.done) stopJob(t.jobId).catch(() => {});
   if (t.poll) clearInterval(t.poll); t.poll = null; clearTimeout(t.browserPoll); clearTimeout(t.googleAuthValidationTimer); t.googleAuthValidationTimer = null; clearTimeout(t.loadGuard); clearTimeout(t.crawlerStartTimer); clearTimeout(t.combinedGraceTimer); t.crawlerStartTimer = null; t.combinedGraceTimer = null;
-  Object.assign(t, { url, displayUrl: resolvedDisplayUrl, view: "page", title: t.title && t.url && hostOf(t.url) === hostOf(url) ? t.title : hostOf(url), jobId: null, done: false, resources: [], links: [], selectedResource: -1, remoteLogIds: new Set(), readerOpen: false, requiresBrowser: false, youtubeEmbed: false, localPage: "", loading: true, browserStatus: "", loadStrategy: settings.runtime || "auto", renderWinner: "", challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false, googleAuthFlow: googleAuth ? createGoogleAuthFlow({ startUrl: url, returnOrigin: t.googleAuthReturnOrigin || "" }) : null });
+  Object.assign(t, { url, displayUrl: resolvedDisplayUrl, view: "page", title: t.title && t.url && hostOf(t.url) === hostOf(url) ? t.title : hostOf(url), jobId: null, done: false, resources: [], links: [], selectedResource: -1, remoteLogIds: new Set(), readerOpen: false, requiresBrowser: false, youtubeEmbed: false, localPage: "", loading: true, browserStatus: "", loadStrategy: settings.runtime || "auto", renderWinner: "", challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false, chatGptNormalSamples: 0, chatGptProxyHandoff: false, googleAuthFlow: googleAuth ? createGoogleAuthFlow({ startUrl: url, returnOrigin: t.googleAuthReturnOrigin || "" }) : null });
   if (!settings.preserveLog) { t.console = []; t.network = []; }
   rejectTab(t.id); hooks.dt?.onNavigate(t);
   const active = activeTab() === t;
@@ -2556,6 +2558,25 @@ async function refreshRemote(t, loop = false) {
       googleProxyFrame(t);
       api(`/api/browser/session/${encodeURIComponent(validatedId)}`, { method: "DELETE", timeoutMs: 5000 }).catch(() => {});
       addLog("info", "Google session validated in Chromium; returning to FAST_PROXY.");
+      return;
+    }
+    if (advanceChatGPTProxyHandoff(t, { url: s.canonicalUrl || t.url, status: s.status })) {
+      const browserId = t.browserSessionId;
+      const handoffUrl = s.canonicalUrl || t.url;
+      const laneSessionId = t.browserLaneSessionId || t.sessionId;
+      t.browserSessionId = ""; t.browserMode = "FAST_PROXY"; t.browserStatus = "CHATGPT_FAST_PROXY";
+      t.requiresBrowser = false; t.renderWinner = "proxy"; t.loading = false;
+      clearTimeout(t.browserPoll); clearTimeout(t.loadGuard);
+      if (displayedRemote === browserId) clearRemoteSurface();
+      const frame = getOrCreateFrame(t);
+      frame.removeAttribute("srcdoc");
+      frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+      frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture");
+      setFrameSrc(frame, tabProxyUrl(t, handoffUrl, "view", laneSessionId), t);
+      if (activeTab() === t) { showFrameForTab(t); setLoading(false); }
+      api(`/api/browser/session/${encodeURIComponent(browserId)}`, { method: "DELETE", timeoutMs: 5000 }).catch(() => {});
+      addLog("info", "ChatGPT Chromium bootstrap completed; continuing through FAST_PROXY with the browser-lane session.");
+      renderTabsSoon();
       return;
     }
     if (isCheckThenProxyHost(t.url) && t.browserSessionId && !t.checkProxyHandoff && s.status === "NORMAL") {
