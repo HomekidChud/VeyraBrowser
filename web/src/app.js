@@ -1047,7 +1047,7 @@ function challengeNoticeBase(notice) {
   if (notice.kind === "blocked") {
     return {
       title: "This site refused the connection",
-      body: `${host} answered with its own block page instead of the site. That decision is made on Veyra's network address, so opening the site in a new tab is the way through.`
+      body: `${host} answered with its own block page instead of the site. That decision is made on Veyra's network address${relayCommand()}, so opening the site in a new tab is also a way through.`
     };
   }
   if (notice.kind === "turnstile" && notice.stalled && notice.widgetMissing) {
@@ -2432,6 +2432,11 @@ function showSiteRecovery(t = activeTab(), reason = "") {
     ]
   });
   if (!reason && dismissSiteRecovery) $("toasts")?.querySelector("section:last-child .toast-action")?.focus({ preventScroll: true });
+}
+// The one-line way to fetch a refused site from the visitor's own connection.
+function relayCommand() {
+  const id = String(state.session?.id || "");
+  return id ? `. Veyra Relay fetches it from your connection instead — run "node veyra-relay.js --code ${id}" on your computer` : "";
 }
 function renderError(t, kind, error) {
   t.view = "page"; t.loading = false;

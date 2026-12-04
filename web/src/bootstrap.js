@@ -46,14 +46,14 @@
     gateScript.onload = async () => {
       const unlocked = await (window.veyraGateCheck ? window.veyraGateCheck() : Promise.resolve(true));
       if (!unlocked) return;
-      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.52.1-relay-hint`; document.body.appendChild(app);
+      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.52.2-relay-command`; document.body.appendChild(app);
       if (location.protocol === "https:" && "serviceWorker" in navigator) {
         const privateWindow = new URLSearchParams(location.search).get("incognito") === "1";
         if (!privateWindow) navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {});
       }
     };
     gateScript.onerror = () => {
-      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.52.1-relay-hint`; document.body.appendChild(app);
+      const app = document.createElement("script"); app.type = "module"; app.src = `${base}src/app.js?v=8.52.2-relay-command`; document.body.appendChild(app);
     };
     document.head.appendChild(gateScript);
   };
