@@ -43,7 +43,7 @@ assert.match(appSource, /openProxy: \(\) => \{ if \(current\(\)\) void loadInTab
 assert.match(appSource, /if \(isYouTubeUrl\(url\)\) \{\s*return \{ key: "browser", proxy: false, crawler: false, browser: true, race: false, forceBrowserHost: true \};/, "YouTube home and non-video pages retain the previous routing");
 assert.match(appSource, /url = normalizeYouTubeUrl\(url\)/, "m.youtube.com URLs are normalized before they are loaded");
 assert.match(appSource, /frame\.srcdoc = youtubeFallbackHtml\(url\);[\s\S]{0,470}return;[\s\S]{0,400}await ensureSession\(\)/, "direct pages are visible before a new proxy session starts");
-assert.match(appSource, /target !== t\.url && e\.origin === API_ORIGIN && frameFor\(t\)\?\.contentWindow === e\.source && \(localPageKind\(target, !keepYouTubeProxy\) \|\| watchChanged\)/, "only a trusted root frame can restart a video navigation");
+assert.match(appSource, /target !== t\.url && isVeyraFrameOrigin\(e\.origin\) && frameFor\(t\)\?\.contentWindow === e\.source && \(localPageKind\(target, !keepYouTubeProxy\) \|\| watchChanged\)/, "only a trusted root frame can restart a video navigation");
 assert.match(appSource, /mediaDirectAllowed\(\) && settings\.youtubeInline !== false/);
 assert.match(appSource, /!INCOGNITO && !state\.vpn\.connected && !pendingVpnConnections && !settings\.vpnAutoProfile/, "private and VPN sessions stay on regular routes");
 assert.match(appSource, /if \(!current\(\) \|\| result\?\.stale\) return;/, "stale Chromium starts may not replace the direct page");

@@ -8,9 +8,9 @@ const src = fs.readFileSync(new URL("../web/src/app.js", import.meta.url), "utf8
 assert.match(src, /function probeFrameForEscape\(t\) \{/, "the escape watchdog must exist");
 const start = src.indexOf("function probeFrameForEscape");
 const watchdog = src.slice(start, src.indexOf("\n}", start));
-assert.match(watchdog, /if \(origin !== API_ORIGIN\) return;[\s\S]*?postMessage/, "only proxy frames are probed");
+assert.match(watchdog, /if \(!isVeyraFrameOrigin\(origin\)\) return;[\s\S]*?postMessage/, "only Veyra proxy frames (primary or lane) are probed");
 assert.match(watchdog, /if \(!f\.src \|\| !\/\^https\?:\/i\.test\(f\.src\)\) return;/, "empty-src frames (about:blank, srcdoc embeds) must not count as escapes");
-assert.match(watchdog, /\{ type: "veyra:embed-probe" \}, API_ORIGIN/, "the watchdog must probe the loaded frame");
+assert.match(watchdog, /\{ type: "veyra:embed-probe" \}, origin/, "the watchdog must probe the loaded frame at its own origin");
 assert.match(watchdog, /if \(\(t\.lastRuntimeAckAt \|\| 0\) > loadedAt\) return;[\s\S]*?t\.escapeRecoveries =/, "an answered probe must not trigger recovery");
 assert.match(watchdog, /t\.escapeRecoveries = \(t\.escapeRecoveries \|\| 0\) \+ 1;/, "recoveries must be counted");
 assert.match(watchdog, /if \(t\.escapeRecoveries > 3\) \{/, "recovery must be capped to avoid reload loops");

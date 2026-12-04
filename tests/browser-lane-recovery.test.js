@@ -29,7 +29,10 @@ test("ChatGPT and supported OpenAI aliases start Chromium without competing with
   assert.match(appSource, /const deferProxyForChatGPT = isChatGPTFlowHost\(url\)/);
   assert.match(appSource, /if \(isChatGPTFlowHost\(url\)\) return true;/);
   assert.match(appSource, /if \(deferProxyForChatGPT\) \{\s*t\.browserMode = "BROWSER_ENGINE";\s*frameFor\(t\)\?\.remove\(\);/);
-  assert.match(appSource, /leanFor\(url\) \|\| deferProxyForChatGPT \? 12000 : 25000/);
+  // A cold lane start plus the create request can exceed 12s, so ChatGPT gets
+  // its own longer bootstrap budget instead of failing over mid-create.
+  assert.match(appSource, /const softTimeoutMs = deferProxyForChatGPT \? CHATGPT_BOOTSTRAP_TIMEOUT_MS : leanFor\(url\) \? 12000 : 25000/);
+  assert.match(appSource, /if \(t\.browserStart\) return;/);
   assert.match(appSource, /return switchToFastProxy\(t, url, session, t\.failoverReason\)/);
 });
 
