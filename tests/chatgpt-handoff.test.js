@@ -49,22 +49,24 @@ test("handoff waits until Chromium navigation and cookie export have completed",
   assert.equal(advanceChatGPTProxyHandoff(tab, { url: "https://chatgpt.com", status: "NORMAL", navigationActive: false }), true);
 });
 
-test("app defers all ChatGPT flow hosts and waits for the Fast Proxy document before releasing Chromium", () => {
+test("app defers all ChatGPT flow hosts and switches to Fast Proxy as soon as Chromium settles", () => {
   assert.match(appSource, /const sameChatGPTFlow = isChatGPTFlowHost\(tab\?\.url\) && isChatGPTFlowHost\(tab\?\.browserLaneHost\)/);
   assert.match(appSource, /const deferProxyForChatGPT = isChatGPTFlowHost\(url\)/);
   assert.match(appSource, /navigationActive: s\.navigationActive !== false/);
   assert.match(appSource, /navigationFailed: s\.navigationFailed === true/);
-  assert.match(appSource, /t\.chatGptProxyHandoffPending = \{ browserId, frame, laneSessionId, url: handoffUrl, pageLoad: t\.pageLoad, timeout: 0 \}/);
-  assert.match(appSource, /finishChatGptProxyHandoff\(t, frameFor\(t\), d\)/);
-  assert.match(appSource, /String\(ready\.sessionId \|\| ""\) !== pending\.laneSessionId/);
-  assert.match(appSource, /canonical\(ready\.pageUrl\) !== canonical\(pending\.url\)/);
-  assert.match(appSource, /t\.browserSessionId = ""; t\.browserMode = "FAST_PROXY"; t\.browserStatus = "CHATGPT_FAST_PROXY"/);
+  // The handoff must not wait for the proxy document to post dom-ready: the
+  // lane streams no Chromium frames, so that wait left the tab blank while
+  // pinning the only lane slot. Cookies are exported before this point.
+  assert.doesNotMatch(appSource, /chatGptProxyHandoffPending/);
+  assert.doesNotMatch(appSource, /finishChatGptProxyHandoff/);
+  assert.match(appSource, /t\.chatGptProxyHandoff = true;\s*\n\s*t\.browserSessionId = ""; t\.browserMode = "FAST_PROXY"; t\.browserStatus = "CHATGPT_FAST_PROXY"/);
   assert.match(appSource, /tabProxyUrl\(t, handoffUrl, "view", laneSessionId\)/);
+  assert.match(appSource, /if \(activeTab\(\) === t\) \{ showFrameForTab\(t\); setLoading\(true, 30,/);
+  assert.match(appSource, /api\(`\/api\/browser\/session\/\$\{encodeURIComponent\(browserId\)\}`, \{ method: "DELETE", timeoutMs: 5000 \}\)\.catch\(\(\) => \{\}\);/);
+  assert.match(appSource, /switched to Fast Proxy and released Chromium/);
   assert.match(appSource, /if \(isChatGPTFlowHost\(t\.url\)\) \{\s*const label = \$\("remoteLoading"\)/);
   assert.match(appSource, /const softTimeoutMs = deferProxyForChatGPT \? CHATGPT_BOOTSTRAP_TIMEOUT_MS/);
   assert.match(appSource, /captureOnNavigate: !isChatGPTFlowHost\(browserUrl\)/);
   assert.match(appSource, /function isVeyraFrameOrigin\(origin\)/);
   assert.match(appSource, /function tabFrameOrigin\(tab\)/);
-  assert.match(appSource, /method: "DELETE", timeoutMs: 5000/);
-  assert.match(appSource, /waiting for the Fast Proxy document before releasing Chromium/);
 });
