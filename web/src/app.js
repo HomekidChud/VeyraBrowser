@@ -2680,6 +2680,10 @@ async function refreshRemote(t, loop = false) {
       t.loading = false;
       if (activeTab() === t) { showFrameForTab(t); setLoading(false); }
       api(`/api/browser/session/${encodeURIComponent(browserId)}`, { method: "DELETE", timeoutMs: 5000 }).catch(() => {});
+      // The check is behind us; a notice raised for an earlier challenge in
+      // this tab must not sit over the verified page claiming it is still
+      // verifying (poxel.io kept that banner while its own loader ran).
+      if (state.challengeNotice?.tabId === t.id) dismissChallengeNotice(t.id);
       addLog("info", `Chromium verification completed for ${hostOf(t.url)}; continuing through FAST_PROXY.`);
     }
     if (activeTab() === t && t.view === "page") {
