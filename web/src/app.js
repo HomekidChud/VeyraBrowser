@@ -2572,9 +2572,27 @@ function startBrowserSession(t, url, options = {}) {
   t.browserStart = task;
   return task;
 }
+function browserEngineUnavailable(error) {
+  const code = String(error?.code || error?.body?.code || "");
+  const status = Number(error?.status || 0);
+  return ["BROWSER_ENGINE_UNAVAILABLE", "BROWSER_DISABLED", "BROWSER_UNAVAILABLE"].includes(code)
+    || (status === 503 && /browser|chromium|engine/i.test(`${error?.message || ""} ${code}`));
+}
 async function openBrowserSession(t, url, { background = false }, current) {
   let sid = state.session?.id || "";
-  if (BROWSER_API !== API) sid = await ensureBrowserLaneSession(t, url);
+  try {
+    if (BROWSER_API !== API) sid = await ensureBrowserLaneSession(t, url);
+  } catch (e) {
+    if (!current()) return { stale: true };
+    if (browserEngineUnavailable(e)) {
+      t.browserMode = "FAST_PROXY";
+      t.failoverReason = e.code || "browser_engine_unavailable";
+      addLog("info", `Chromium is unavailable; using fast proxy. ${e.message || ""}`);
+      if (activeTab() === t) renderTabs();
+      return { ok: false, fallback: true, reason: t.failoverReason };
+    }
+    throw e;
+  }
   if (!current()) return { stale: true };
 
   const browserUrl = url;
@@ -2594,6 +2612,13 @@ async function openBrowserSession(t, url, { background = false }, current) {
   } catch (e) {
     if (!current()) return { stale: true };
 
+    if (browserEngineUnavailable(e)) {
+      t.browserMode = "FAST_PROXY";
+      t.failoverReason = e.code || "browser_engine_unavailable";
+      addLog("info", `Chromium is unavailable; using fast proxy. ${e.message || ""}`);
+      if (activeTab() === t) renderTabs();
+      return { ok: false, fallback: true, reason: t.failoverReason };
+    }
     if (e.fallbackMode === "FAST_PROXY" || e.code === "BROWSER_FAILOVER") {
       t.browserMode = "FAST_PROXY"; t.failoverReason = e.reason || "breaker_open"; t.failoverRetryAfterMs = e.retryAfterMs || 60000;
       addLog("info", `Chromium in cooldown — using fast proxy. ${e.error || ""}`);
@@ -2608,6 +2633,13 @@ async function openBrowserSession(t, url, { background = false }, current) {
       b = await api("/api/browser/session", { json: { tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background }, timeoutMs: 45000 });
     } catch (e2) {
       if (!current()) return { stale: true };
+      if (browserEngineUnavailable(e2)) {
+        t.browserMode = "FAST_PROXY";
+        t.failoverReason = e2.code || "browser_engine_unavailable";
+        addLog("info", `Chromium is unavailable; using fast proxy. ${e2.message || ""}`);
+        if (activeTab() === t) renderTabs();
+        return { ok: false, fallback: true, reason: t.failoverReason };
+      }
       if (e2.fallbackMode === "FAST_PROXY" || e2.code === "BROWSER_FAILOVER") {
         t.browserMode = "FAST_PROXY"; t.failoverReason = e2.reason || "breaker_open"; t.failoverRetryAfterMs = e2.retryAfterMs || 60000;
         addLog("info", `Chromium in cooldown — using fast proxy. ${e2.error || ""}`);
