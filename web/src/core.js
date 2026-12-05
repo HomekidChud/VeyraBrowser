@@ -287,8 +287,11 @@ export async function api(path, options = {}) {
   const requestToken = auth.token;
   const apiBase = options.apiBase || (path.startsWith("/api/browser/") ? BROWSER_API : API);
   const isolatedBrowserLane = apiBase === BROWSER_API && BROWSER_API !== API;
+  const querySid = /^\/api\/(?:vpn|cast|browser)\//.test(String(path))
+    ? new URLSearchParams(String(path).split("?")[1] || "").get("sid") || new URLSearchParams(String(path).split("?")[1] || "").get("sessionId") || ""
+    : "";
   const sessionId = (String(path).match(/^\/api\/session\/([A-Za-z0-9_-]{16,80})(?:[/?#]|$)/) || [])[1] ||
-    options.proxySessionId || options.json?.sessionId || options.json?.sid || "";
+    options.proxySessionId || options.json?.sessionId || options.json?.sid || querySid || "";
   const sessionSecret = options.sessionSecret || sessionSecretFor(sessionId);
   if (sessionSecret) headers.set("x-veyra-session-secret", String(sessionSecret));
   headers.set("X-Veyra-Request-ID", requestId);
