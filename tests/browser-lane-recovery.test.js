@@ -38,6 +38,8 @@ test("ChatGPT stays on the fast proxy and refreshes Chromium clearance in the ba
   assert.match(appSource, /if \(id\) \{\s*warmSessions\.delete\(id\);/);
   assert.match(appSource, /addEventListener\("pagehide", \(\) => releaseWarmSessions\(BROWSER_API\)\)/);
   assert.match(appSource, /scheduleChatGptWarm\(\);/);
+  // A warm pass never competes with an escalation for a lane slot.
+  assert.match(appSource, /if \(!\(t\.lastRuntimeAckAt \|\| 0\)\) return false;/);
   // A blank proxy page still escalates to Chromium rather than stranding the tab.
   assert.match(appSource, /const chatGptBlank = isChatGPTFlowHost\(url\)/);
   assert.match(appSource, /routeBrowserRequired\(t, t\.url, `\$\{t\.url\}\|runtime-silent`, "chatgpt-runtime-silent"\)/);

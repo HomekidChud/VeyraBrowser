@@ -2894,6 +2894,10 @@ addEventListener("beforeunload", () => releaseWarmSessions(BROWSER_API));
 async function warmChatGptLane(t, { force = false } = {}) {
   if (!t || document.hidden || !isChatGPTFlowHost(t.url)) return false;
   if (t.browserSessionId || t.chatGptWarmInFlight) return false;
+  // Only warm a tab whose proxy copy actually answered the in-page probe. A
+  // silent proxy page is about to escalate to the lane, and a warm session
+  // competing for the same slot would starve that escalation.
+  if (!(t.lastRuntimeAckAt || 0)) return false;
   if (!force && !chatGptWarmDue(t, { intervalMs: chatGptWarmMs() })) return false;
   const sid = t.browserLaneSessionId || t.sessionId || state.session?.id;
   if (!sid) return false;
@@ -4495,7 +4499,7 @@ async function handleMessage(e) {
 
   const t = tabForSource(e.source); if (!t || t.localPage) return;
 
-  if (d.type === "veyra:embed-probe-ack") { t.lastRuntimeAckAt = Date.now(); t.escapeRecoveries = 0; return; }
+  if (d.type === "veyra:embed-probe-ack") { t.lastRuntimeAckAt = Date.now(); t.escapeRecoveries = 0; hooks.scheduleChatGptWarm?.(); return; }
   const consoleLabAuthCheck = d.type === "veyra:console-lab:auth-check";
   const trustedConsoleLabOrigin = consoleLabAuthCheck && e.origin === "https://homekidchud.github.io";
   if (e.origin !== API_ORIGIN && e.origin !== "null" && !trustedConsoleLabOrigin) return;
