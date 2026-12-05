@@ -23,7 +23,7 @@ import { canPark, diagnosticsAllowed, performanceMode } from "./velocity-model.j
 import { makeRemoteFrames, streamPreset } from "./remote-frames.js?v=2";
 import { createGoogleAuthFlow, advanceGoogleAuthFlow, googleAuthRedirectComplete, GOOGLE_AUTH_PHASES } from "./google-auth-flow.js?v=1";
 import { chatGptWarmDue, chatGptWarmInterval, isChatGPTFlowHost } from "./chatgpt-handoff.js?v=2";
-import { sessionResumeAction } from "./session-resume.js?v=1";
+import { sessionResumeAction, claimSessionOwnerRecord } from "./session-resume.js?v=2";
 
 let castModulePromise = null;
 function ensureCastModule() {
@@ -1691,7 +1691,7 @@ function adoptSession(body, resumed = false) {
   const limit = Number(body.timeLimitMs) || 0;
   state.serverLimitMs = limit;
   state.session = { id: body.sessionId, startedAt: body.createdAt ? Date.parse(body.createdAt) : Date.now(), limitMs: limit, expiresAt: limit ? Date.now() + Number(body.remainingMs ?? limit) : Infinity, ephemeral: INCOGNITO || body.guest === true || !auth.user, relayCode: String(body.relay?.code || ""), relaySecret: String(body.relay?.secret || ""), controller: new AbortController() };
-  if (!INCOGNITO && auth.user) { save("veyra-live-session", { id: body.sessionId, startedAt: state.session.startedAt }); claimSessionOwner(body.sessionId); }
+  if (!INCOGNITO && auth.user) { save("veyra-live-session", { id: body.sessionId, startedAt: state.session.startedAt }); rememberTabSession(body.sessionId); claimSessionOwner(body.sessionId); }
   state.lastUserActivity = Date.now(); state.sessionWarned = {};
   addLog("info", `Session ${body.sessionId.slice(0, 8)} ${resumed ? "revisited" : "started"}${limit ? ` (${fmtClock(Number(body.remainingMs ?? limit))} remaining)` : ""}.`);
   startSessionTimer(); startSessionHeartbeat();
@@ -1733,18 +1733,29 @@ function sessionTabId() {
     return id;
   } catch { return "no-storage"; }
 }
+// A tab remembers the session it adopted, so two tabs can each keep their own
+// session while the shared "veyra-live-session" key only tracks the latest.
+function tabSessionId() {
+  try { return sessionStorage.getItem("veyra-tab-session") || ""; } catch { return ""; }
+}
+function rememberTabSession(id) {
+  try { if (id) sessionStorage.setItem("veyra-tab-session", String(id)); else sessionStorage.removeItem("veyra-tab-session"); } catch {}
+}
 function claimSessionOwner(id) {
   if (!id) return;
-  save("veyra-session-owner", { id, tabId: sessionTabId(), at: Date.now() });
+  save("veyra-session-owner", claimSessionOwnerRecord(load("veyra-session-owner", null), id, sessionTabId()));
 }
 function touchSessionOwner(id) {
-  const owner = load("veyra-session-owner", null);
-  if (owner?.id === id && owner.tabId === sessionTabId()) save("veyra-session-owner", { id, tabId: owner.tabId, at: Date.now() });
+  const owners = load("veyra-session-owner", null);
+  if (!owners?.[id] || owners[id].tabId !== sessionTabId()) return;
+  save("veyra-session-owner", claimSessionOwnerRecord(owners, id, sessionTabId()));
 }
 async function revisitSavedSession() {
   if (INCOGNITO || !auth.user) return false;
-  const saved = load("veyra-live-session", null);
-  const action = sessionResumeAction({ savedId: saved?.id, owner: load("veyra-session-owner", null), tabId: sessionTabId() });
+  const shared = load("veyra-live-session", null);
+  const own = tabSessionId();
+  const saved = own ? { id: own } : shared;
+  const action = sessionResumeAction({ savedId: saved?.id, owners: load("veyra-session-owner", null), tabId: sessionTabId() });
   if (action === "new-session") {
     // Another live tab owns it, or there is nothing saved: never adopt someone
     // else's session and never offer to close it.
@@ -1754,7 +1765,7 @@ async function revisitSavedSession() {
   if (!saved?.id) return false;
   let body;
   try { body = await api(`/api/session/${encodeURIComponent(saved.id)}`, { timeoutMs: 8000 }); } catch { return false; }
-  if (!body?.active || body.guest || body.incognito) { remove("veyra-live-session"); return false; }
+  if (!body?.active || body.guest || body.incognito) { remove("veyra-live-session"); rememberTabSession(""); return false; }
   if (action === "resume-silent") {
     // A reload in the tab that owns the session simply continues it.
     adoptSession(body, true);
@@ -1769,7 +1780,7 @@ async function revisitSavedSession() {
       $("sessionResume").onclick = null; $("sessionDiscard").onclick = null; overlay.classList.add("hidden");
       if (keep) { adoptSession(body, true); resolve(true); return; }
       try { await api(`/api/session/${encodeURIComponent(saved.id)}/close`, { method: "POST", timeoutMs: 5000 }); } catch {}
-      remove("veyra-live-session"); resolve(false);
+      remove("veyra-live-session"); rememberTabSession(""); resolve(false);
     };
     $("sessionResume").onclick = () => finish(true);
     $("sessionDiscard").onclick = () => finish(false);
@@ -1844,6 +1855,7 @@ export async function endSession(reason = "timer") {
     } else {
       if (settings.clearHistoryOnSessionEnd) { state.history = state.history.filter(h => h.sid !== s.id); saveHistory(); }
       remove("veyra-live-session");
+      if (s.id === tabSessionId()) rememberTabSession("");
     }
     state.capabilityCache.clear();
     state.vpn.connected = false; state.vpn.profile = null; state.vpn.info = null;
