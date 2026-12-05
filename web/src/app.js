@@ -1981,6 +1981,10 @@ async function capability(url) {
 
   if (settings.runtime === "browser" || settings.runtime === "combined") return CHROMIUM_TRY_DISABLED ? "FAST_PROXY" : "BROWSER_ENGINE";
   if (ephemeralSession()) return "FAST_PROXY";
+  // ChatGPT's proxy response can be a Cloudflare challenge even when the
+  // primary capability probe misses it. Prefer the independent Browser Lane
+  // in automatic mode when its Chromium is enabled; otherwise keep the proxy.
+  if (isChatGPTFlowHost(url) && !CHROMIUM_TRY_DISABLED && await serverChromiumAvailable()) return "BROWSER_ENGINE";
   const host = hostOf(url); const c = state.capabilityCache.get(host); if (c) return c;
   const session = state.session;
   try {

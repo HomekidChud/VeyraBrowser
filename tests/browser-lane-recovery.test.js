@@ -25,9 +25,9 @@ test("the remote browser poll recovers SESSION_EXPIRED through the guarded lane-
   assert.match(appSource, /await openBrowserSession\(t, url, \{ background: true \}, current\)/);
 });
 
-test("ChatGPT stays on the fast proxy and refreshes Chromium clearance in the background", () => {
-  // Proxy-first: the tab is never forced onto Chromium and the proxy frame is
-  // never torn down for ChatGPT, so typing works the moment the page paints.
+test("ChatGPT proxy fallback remains renderable and can refresh Chromium clearance", () => {
+  // When Fast Proxy is selected as a fallback, the proxy frame is not delayed
+  // or torn down, and a background session may refresh its clearance.
   assert.doesNotMatch(appSource, /deferProxyForChatGPT/);
   assert.doesNotMatch(appSource, /CHATGPT_BOOTSTRAP_TIMEOUT_MS/);
   assert.match(appSource, /const softTimeoutMs = leanFor\(url\) \? 12000 : 25000/);

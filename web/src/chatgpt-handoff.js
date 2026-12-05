@@ -8,13 +8,11 @@ export function isChatGPTFlowHost(value) {
   return CHATGPT_HOST.test(host);
 }
 
-// ChatGPT is served through the fast proxy by default: it is an ordinary bypass
-// page load and that lane is much quicker than a cold Chromium start. Chromium
-// is used deliberately, not constantly: a background pass clears the Cloudflare
-// check and exports its cookies into the tab's proxy session every so often, and
-// the tab escalates to the live streamed surface when the proxy itself is
-// challenged. A warm pass never takes over a tab that is already chatting.
-export const CHATGPT_LANE = "proxy-first";
+// Automatic mode prefers the independent Browser Lane when its Chromium is
+// enabled; explicit proxy mode or an unavailable lane still uses Fast Proxy.
+// A warm pass remains useful for proxy tabs and never takes over an active
+// streamed ChatGPT tab.
+export const CHATGPT_LANE = "lane-when-available";
 export const CHATGPT_WARM_DEFAULT_MS = 10 * 60 * 1000;
 export const CHATGPT_WARM_MIN_MS = 60 * 1000;
 

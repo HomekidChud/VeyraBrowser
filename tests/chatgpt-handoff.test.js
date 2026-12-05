@@ -14,10 +14,13 @@ test("ChatGPT and supported OpenAI login hosts are recognized without suffix spo
   }
 });
 
-test("ChatGPT loads on the fast proxy and is not a forced-Chromium host", () => {
-  assert.equal(CHATGPT_LANE, "proxy-first");
+test("ChatGPT is not hard-forced to Chromium, but automatic mode prefers an enabled Browser Lane", () => {
+  assert.equal(CHATGPT_LANE, "lane-when-available");
   const hostNeeds = appSource.slice(appSource.indexOf("function hostNeedsRealBrowser"), appSource.indexOf("function isCheckThenProxyHost"));
   assert.doesNotMatch(hostNeeds, /isChatGPTFlowHost\(url\)\) return true/);
+  const capability = appSource.slice(appSource.indexOf("async function capability(url)"), appSource.indexOf("function runtimeForTab"));
+  assert.match(capability, /isChatGPTFlowHost\(url\).*await serverChromiumAvailable\(\).*return "BROWSER_ENGINE"/s);
+  assert.match(capability, /if \(settings\.runtime === "proxy"\) return "FAST_PROXY"/);
 });
 
 test("the warm pass is periodic and clamped to a sane floor", () => {
