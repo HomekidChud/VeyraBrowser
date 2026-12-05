@@ -36,7 +36,8 @@ test("ChatGPT stays on the fast proxy and refreshes Chromium clearance in the ba
   assert.match(appSource, /tabId: `warm-\$\{t\.id\}`, url: t\.url, proxySessionId: sid, fastStart: true, captureOnNavigate: false/);
   // The warm session is always released, including when the page is closed.
   assert.match(appSource, /if \(id\) \{\s*warmSessions\.delete\(id\);/);
-  assert.match(appSource, /addEventListener\("pagehide", \(\) => releaseWarmSessions\(BROWSER_API\)\)/);
+  assert.match(appSource, /addEventListener\("pagehide", releaseBrowserSessionsOnUnload\)/);
+  assert.match(appSource, /for \(const t of state\.tabs \|\| \[\]\) \{/);
   assert.match(appSource, /scheduleChatGptWarm\(\);/);
   // A warm pass never competes with an escalation for a lane slot.
   assert.match(appSource, /if \(!\(t\.lastRuntimeAckAt \|\| 0\)\) return false;/);
