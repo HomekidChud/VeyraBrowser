@@ -13,7 +13,7 @@
  *   - Network quality indicator
  */
 
-import { $, esc, hostOf, uid, api, addLog, toast, hooks, settings, saveSettings, VERSION, API } from "./core.js?v=8.36.1-resilience";
+import { $, esc, hostOf, uid, api, addLog, toast, hooks, settings, saveSettings, VERSION, API } from "./core.js?v=8.52.3-browser-session-proof";
 import { qrSvg } from "./qr.js";
 
 let B;
@@ -45,12 +45,13 @@ function startPollingFallback(sessionId = "", generation = castConnectionGenerat
   const createOrReuse = sessionId && castSession?.id === sessionId
     ? Promise.resolve({ ok: true, sessionId: castSession.id, pairingCode: castSession.pairingCode, qrPayload: castSession.qrPayload, qrUrl: castSession.qrUrl, existing: true })
     : api("/api/cast/create", { method: "POST", json: {}, timeoutMs: 10000 });
+  const castHeaders = () => castSession?.castToken ? { "x-veyra-cast-token": castSession.castToken } : {};
   createOrReuse.then(result => {
     if (generation !== castConnectionGeneration) return;
     if (!result.ok) throw new Error(result.error || "Cast server rejected the session");
     castSessionId = result.sessionId;
     if (!castSession || castSession.id !== result.sessionId) castSession = {
-      id: result.sessionId, pairingCode: result.pairingCode, qrPayload: result.qrPayload, qrUrl: result.qrUrl,
+      id: result.sessionId, pairingCode: result.pairingCode, castToken: result.castToken || castSession?.castToken || "", qrPayload: result.qrPayload, qrUrl: result.qrUrl,
       status: "waiting", deviceName: "", deviceType: "", connectionType: "", networkStrength: 0, frameCount: 0,
     };
     renderCastView();
@@ -58,7 +59,7 @@ function startPollingFallback(sessionId = "", generation = castConnectionGenerat
       if (castPollInFlight || generation !== castConnectionGeneration || !castSession?.id) return;
       castPollInFlight = true;
       try {
-        const msgs = await api(`/api/cast/poll/${encodeURIComponent(castSession.id)}`, { timeoutMs: 5000 });
+        const msgs = await api(`/api/cast/poll/${encodeURIComponent(castSession.id)}`, { timeoutMs: 5000, headers: castHeaders() });
         if (generation === castConnectionGeneration && msgs.ok && msgs.messages) {
 
           for (const msg of msgs.messages) {
@@ -96,7 +97,8 @@ function connectCastServer(sessionId = "") {
   castFallbackStarted = false;
   stopPollingFallback();
   if (castWs) { try { castWs.close(); } catch {} castWs = null; }
-  const wsUrl = API.replace(/^http/, "ws") + `/ws/cast?role=browser&session=${encodeURIComponent(sessionId)}`;
+  const castTokenQuery = castSession?.castToken && castSession?.id === sessionId ? `&token=${encodeURIComponent(castSession.castToken)}` : "";
+  const wsUrl = API.replace(/^http/, "ws") + `/ws/cast?role=browser&session=${encodeURIComponent(sessionId)}${castTokenQuery}`;
   try {
     castWs = new WebSocket(wsUrl);
   } catch (e) {
@@ -150,6 +152,7 @@ function handleMessage(msg) {
       castSession = {
         id: msg.sessionId,
         pairingCode: msg.pairingCode,
+        castToken: msg.castToken || castSession?.castToken || "",
         qrPayload: msg.qrPayload,
         qrUrl: msg.qrUrl,
         status: "waiting",
@@ -234,7 +237,7 @@ function disconnectCastSession(reason = "client_closed") {
   const ws = castWs;
   castWs = null;
   try { ws?.close(1000, reason); } catch {}
-  if (id) void api(`/api/cast/close/${encodeURIComponent(id)}`, { method: "POST", json: { reason }, timeoutMs: 5000 }).catch(() => {});
+  if (id) void api(`/api/cast/close/${encodeURIComponent(id)}`, { method: "POST", json: { reason }, timeoutMs: 5000, headers: castSession?.castToken ? { "x-veyra-cast-token": castSession.castToken } : {} }).catch(() => {});
   castSession = null;
   castSessionId = null;
   castFallbackStarted = false;
@@ -297,7 +300,7 @@ function sendCastMessage(msg) {
     try { castWs.send(JSON.stringify(msg)); return true; } catch {}
   }
   if (!castSession?.id) return false;
-  void api(`/api/cast/send/${encodeURIComponent(castSession.id)}`, { method: "POST", json: msg, timeoutMs: 5000 })
+  void api(`/api/cast/send/${encodeURIComponent(castSession.id)}`, { method: "POST", json: msg, timeoutMs: 5000, headers: castSession?.castToken ? { "x-veyra-cast-token": castSession.castToken } : {} })
     .catch(e => addLog("warn", "CAST", `Command delivery failed: ${e.message}`));
   return true;
 }
@@ -683,7 +686,7 @@ function pushDeviceFrame(frameData) {
   if (!deviceSessionId) return;
   if (deviceUploadInFlight) { devicePendingFrame = frameData; return; }
   deviceUploadInFlight = true;
-  void api(`/api/cast/push/${encodeURIComponent(deviceSessionId)}`, { method: "POST", json: { type: "frame", data: frameData }, timeoutMs: 3000 })
+  void api(`/api/cast/push/${encodeURIComponent(deviceSessionId)}`, { method: "POST", json: { type: "frame", data: frameData }, timeoutMs: 3000, headers: castSession?.castToken ? { "x-veyra-cast-token": castSession.castToken } : {} })
     .catch(() => {})
     .finally(() => { deviceUploadInFlight = false; const next = devicePendingFrame; devicePendingFrame = null; if (next) pushDeviceFrame(next); });
 }

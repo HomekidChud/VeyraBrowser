@@ -65,7 +65,7 @@ test("app defers all ChatGPT flow hosts and switches to Fast Proxy as soon as Ch
   assert.match(appSource, /t\.chatGptProxyHandoff = true;\s*\n\s*clearTimeout\(t\.chatGptDeadline\); t\.chatGptDeadline = null;\s*\n\s*t\.browserSessionId = ""; t\.browserMode = "FAST_PROXY"; t\.browserStatus = "CHATGPT_FAST_PROXY"/);
   assert.match(appSource, /tabProxyUrl\(t, handoffUrl \|\| t\.url, "view", laneSessionId\)/);
   assert.match(appSource, /if \(activeTab\(\) === t\) \{ showFrameForTab\(t\); setLoading\(true, 30,/);
-  assert.match(appSource, /api\(`\/api\/browser\/session\/\$\{encodeURIComponent\(browserId\)\}`, \{ method: "DELETE", timeoutMs: 5000 \}\)\.catch\(\(\) => \{\}\);/);
+  assert.match(appSource, /api\(`\/api\/browser\/session\/\$\{encodeURIComponent\(browserId\)\}`, \{ method: "DELETE", timeoutMs: 5000, proxySessionId: laneSessionId \}\)\.catch\(\(\) => \{\}\);/);
   assert.match(appSource, /switched to Fast Proxy and released Chromium/);
   // A Chromium navigation that never settles must not leave the tab blank with
   // the lane's only browser slot pinned to it.

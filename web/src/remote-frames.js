@@ -115,7 +115,7 @@ export function makeRemoteFrames({ base, request = fetch, draw, onState = () => 
     clearTimeout(job.firstFrameDeadline);
     clearInterval(job.stats);
   };
-  const shotUrl = job => `${job.base || base}/api/browser/session/${encodeURIComponent(job.id)}/screenshot?ts=${Date.now()}`;
+  const shotUrl = job => `${job.base || base}/api/browser/session/${encodeURIComponent(job.id)}/screenshot?ts=${Date.now()}&proxySessionId=${encodeURIComponent(job.owner || "")}`;
   const fallbackFrame = async job => {
     if (run !== job || job.mode !== "snapshot" || job.pending) return;
     clearTimeout(job.retry); job.retry = null;

@@ -1,4 +1,4 @@
-import { api, API_ORIGIN, uid } from "./core.js?v=8.36.1-resilience";
+import { api, API_ORIGIN, uid } from "./core.js?v=8.52.3-browser-session-proof";
 
 const pending = new Map();
 const listeners = new Set();
@@ -9,7 +9,7 @@ export function isRemote(tab) { return tab?.browserMode === "BROWSER_ENGINE" && 
 export function dtCall(tab, method, params = {}, timeoutMs = 8000) {
   if (!tab) return Promise.reject(new Error("No tab."));
   if (isRemote(tab)) {
-    return api(`/api/browser/session/${encodeURIComponent(tab.browserSessionId)}/devtools`, { json: { method, params }, timeoutMs: timeoutMs + 2000 }).then(r => r?.result);
+    return api(`/api/browser/session/${encodeURIComponent(tab.browserSessionId)}/devtools`, { json: { method, params }, timeoutMs: timeoutMs + 2000, proxySessionId: tab.browserLaneSessionId || tab.sessionId }).then(r => r?.result);
   }
   const frame = frameFor(tab);
   if (!frame?.contentWindow || !tab.url) return Promise.reject(new Error("No page is loaded in this tab."));
