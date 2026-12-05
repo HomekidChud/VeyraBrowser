@@ -22,7 +22,7 @@ import { blockPlaybackPopup, playbackPopupDecision, xhamsterPlaybackKey } from "
 import { canPark, diagnosticsAllowed, performanceMode } from "./velocity-model.js?v=2";
 import { makeRemoteFrames, streamPreset } from "./remote-frames.js?v=2";
 import { createGoogleAuthFlow, advanceGoogleAuthFlow, googleAuthRedirectComplete, GOOGLE_AUTH_PHASES } from "./google-auth-flow.js?v=1";
-import { advanceChatGPTProxyHandoff, isChatGPTFlowHost } from "./chatgpt-handoff.js?v=2";
+import { isChatGPTFlowHost } from "./chatgpt-handoff.js?v=2";
 
 let castModulePromise = null;
 function ensureCastModule() {
@@ -1564,15 +1564,6 @@ function ensureRemoteSurface() {
 const CHATGPT_BOOTSTRAP_TIMEOUT_MS = 50000;
 function startRemoteFrames(t) {
   if (document.hidden || !isRemote(t) || t !== activeTab() || t.view !== "page") return;
-  // ChatGPT runs Chromium only to clear its bot check and export cookies. On a
-  // small lane a screencast never paints and the snapshot fallback competes
-  // with the page load for the same 0.15 CPU, so streaming it just starves the
-  // navigation the handoff is waiting for.
-  if (isChatGPTFlowHost(t.url)) {
-    const label = $("remoteLoading")?.querySelector("span");
-    if (label) label.textContent = "Preparing ChatGPT in Chromium…";
-    return;
-  }
   const id = t.browserSessionId;
   $("remoteSurface")?.classList.add("frame-active");
   if (displayedRemote !== id) {
@@ -2618,50 +2609,6 @@ function handoffGoogleToProxy(t, browserId) {
   return true;
 }
 
-const CHATGPT_CHROMIUM_DEADLINE_MS = 25000;
-
-// Chromium's only job on a ChatGPT flow host is to clear its check and export
-// cookies to the lane proxy session. Every path that decides Chromium is done
-// lands here so the tab moves to the surface that actually paints, frees the
-// lane's single browser slot, and never sits on a blank page.
-function chatGptHandoffToFastProxy(t, handoffUrl, reason = "settled") {
-  if (!t || t.chatGptProxyHandoff || !t.browserSessionId) return false;
-  const browserId = t.browserSessionId;
-  const laneSessionId = t.browserLaneSessionId || t.sessionId;
-  t.chatGptProxyHandoff = true;
-  clearTimeout(t.chatGptDeadline); t.chatGptDeadline = null;
-  t.browserSessionId = ""; t.browserMode = "FAST_PROXY"; t.browserStatus = "CHATGPT_FAST_PROXY";
-  t.requiresBrowser = false; t.renderWinner = "proxy"; t.loading = true;
-  clearTimeout(t.browserPoll); clearTimeout(t.loadGuard); clearTimeout(t.proxySlowTimer);
-  if (displayedRemote === browserId) clearRemoteSurface();
-  const frame = getOrCreateFrame(t);
-  frame.removeAttribute("srcdoc");
-  frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-  frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad");
-  setFrameSrc(frame, tabProxyUrl(t, handoffUrl || t.url, "view", laneSessionId), t);
-  if (activeTab() === t) { showFrameForTab(t); setLoading(true, 30, `Loading ${hostOf(handoffUrl || t.url)}…`); }
-  api(`/api/browser/session/${encodeURIComponent(browserId)}`, { method: "DELETE", timeoutMs: 5000, proxySessionId: laneSessionId }).catch(() => {});
-  addLog("info", reason === "deadline"
-    ? `ChatGPT was still busy in Chromium after ${Math.round(CHATGPT_CHROMIUM_DEADLINE_MS / 1000)}s; switched to Fast Proxy and released Chromium.`
-    : "ChatGPT cleared its check in Chromium; switched to Fast Proxy and released Chromium.");
-  renderTabsSoon();
-  return true;
-}
-
-// A Chromium navigation on a slow lane can outlive any sensible wait, and for
-// a ChatGPT tab there is nothing on screen to look at while it does: the proxy
-// frame is deferred and the streamed surface is skipped. Without a deadline the
-// tab stayed blank until the server settled, or forever when it never did.
-function scheduleChatGptDeadline(t, url) {
-  if (!t || !isChatGPTFlowHost(url)) return;
-  clearTimeout(t.chatGptDeadline);
-  t.chatGptDeadline = setTimeout(() => {
-    t.chatGptDeadline = null;
-    if (!state.tabs.includes(t) || t.chatGptProxyHandoff || !t.browserSessionId) return;
-    chatGptHandoffToFastProxy(t, t.url, "deadline");
-  }, CHATGPT_CHROMIUM_DEADLINE_MS);
-}
-
 async function refreshRemote(t, loop = false) {
   if (!t?.browserSessionId || activeTab() !== t || t.view !== "page" || document.hidden) return;
   const expectedId = t.browserSessionId;
@@ -2680,8 +2627,7 @@ async function refreshRemote(t, loop = false) {
     if (!t.youtubeEmbed) t.url = s.canonicalUrl || t.url;
     // Status updates arrive while Chromium is still navigating, and clearing
     // loading there hid the only surface a ChatGPT tab has.
-    const chatGptWaiting = isChatGPTFlowHost(t.url) && !!t.browserSessionId && !t.chatGptProxyHandoff;
-    t.title = s.title || hostOf(t.url); t.browserStatus = s.status; t.loading = chatGptWaiting ? true : false;
+    t.title = s.title || hostOf(t.url); t.browserStatus = s.status; t.loading = false;
     if (t.url && prev && t.url !== prev) { pushTabHistory(t, t.url); recordHistory("page", t.url, t.title); }
 
     if (t.challengeEscalated && s.status === "VERIFICATION_REQUIRED") t.wasVerifying = true;
@@ -2714,19 +2660,6 @@ async function refreshRemote(t, loop = false) {
       addLog("info", "Google session validated in Chromium; returning to FAST_PROXY.");
       return;
     }
-    if (advanceChatGPTProxyHandoff(t, {
-      url: s.canonicalUrl || t.url, status: s.status,
-      // Older servers omit the field; treat that as "still navigating" rather
-      // than handing off before the cookie export has run.
-      navigationActive: s.navigationActive !== false,
-      navigationFailed: s.navigationFailed === true
-    })) {
-      // Chromium's only job here is the check and the cookie export; once the
-      // server reports the navigation settled those cookies are already in the
-      // lane proxy session. Switch now and release the lane slot, like the
-      // Google validation path does.
-      if (chatGptHandoffToFastProxy(t, s.canonicalUrl || t.url, "settled")) return;
-    }
     if (isCheckThenProxyHost(t.url) && t.browserSessionId && !t.checkProxyHandoff && s.status === "NORMAL") {
       // poxel.io needs real Chromium for its bot/verification checks, but its
       // ordinary document and media should stay on Fast Proxy. Keep the lane
@@ -2754,7 +2687,7 @@ async function refreshRemote(t, loop = false) {
       addLog("info", `Chromium verification completed for ${hostOf(t.url)}; continuing through FAST_PROXY.`);
     }
     if (activeTab() === t && t.view === "page") {
-      if (!chatGptWaiting) setLoading(false); else setLoading(true, 30, `Preparing ${hostOf(t.url)} in Chromium…`);
+      setLoading(false);
       updateAddress(); updateIdentity();
       if (s.status === "VERIFICATION_REQUIRED") $("statusLeft").textContent = "Site robot check detected. Complete it in the page, or use Reload to start a clean Chromium session.";
       else if (s.status === "BROWSER_ERROR" || s.status === "CRASHED" || s.status === "ERROR") {
@@ -2852,18 +2785,17 @@ async function openBrowserSession(t, url, { background = false }, current) {
   const browserUrl = url;
   if (t.browserSessionId) {
     try {
-      const b = await api(`/api/browser/session/${encodeURIComponent(t.browserSessionId)}/navigate`, { json: { url: browserUrl, fastStart: !!background, captureOnNavigate: !isChatGPTFlowHost(browserUrl) }, timeoutMs: 70000, proxySessionId: sid });
+      const b = await api(`/api/browser/session/${encodeURIComponent(t.browserSessionId)}/navigate`, { json: { url: browserUrl, fastStart: !!background, captureOnNavigate: true }, timeoutMs: 70000, proxySessionId: sid });
       if (!current()) return { stale: true };
       t.browserMode = "BROWSER_ENGINE"; t.youtubeEmbed = false; t.url = url || b.session.canonicalUrl || url;
-      if (isChatGPTFlowHost(browserUrl)) { scheduleChatGptDeadline(t, browserUrl); t.loading = true; }
-      if (!background) { if (!isChatGPTFlowHost(browserUrl)) t.loading = false; if (activeTab() === t) showFrameForTab(t); }
+      if (!background) { t.loading = false; if (activeTab() === t) showFrameForTab(t); }
       else if (!t.renderWinner) t.browserStatus = b.session.status || "ready";
       return { ok: true };
     } catch (e) { if (!current()) return { stale: true }; if (e.code !== "BROWSER_SESSION_NOT_FOUND") { await stopBrowserSession(t); throw e; } t.browserSessionId = ""; }
   }
   let b;
   try {
-    b = await api("/api/browser/session", { json: { tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background, captureOnNavigate: !isChatGPTFlowHost(browserUrl) }, timeoutMs: 45000 });
+    b = await api("/api/browser/session", { json: { tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background, captureOnNavigate: true }, timeoutMs: 45000 });
   } catch (e) {
     if (!current()) return { stale: true };
 
@@ -2885,7 +2817,7 @@ async function openBrowserSession(t, url, { background = false }, current) {
     await new Promise(r => setTimeout(r, 150));
     if (!current()) return { stale: true };
     try {
-      b = await api("/api/browser/session", { json: { tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background, captureOnNavigate: !isChatGPTFlowHost(browserUrl) }, timeoutMs: 45000 });
+      b = await api("/api/browser/session", { json: { tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background, captureOnNavigate: true }, timeoutMs: 45000 });
     } catch (e2) {
       if (!current()) return { stale: true };
       if (browserEngineUnavailable(e2)) {
@@ -2912,15 +2844,10 @@ async function openBrowserSession(t, url, { background = false }, current) {
   }
   t.lastBrowserUse = Date.now();
   t.browserMode = "BROWSER_ENGINE"; t.browserSessionId = b.session.id; t.youtubeEmbed = false; t.failoverReason = null; t.failoverRetryAfterMs = 0; t.url = url || b.session.canonicalUrl || url;
-  // A ChatGPT tab has no proxy frame yet and never streams the Chromium
-  // surface, so the loading card is the only visible thing. Keeping it up is
-  // what stops the blank page; the deadline bounds how long it can show.
-  const chatGptCheck = isChatGPTFlowHost(browserUrl);
-  if (chatGptCheck) scheduleChatGptDeadline(t, browserUrl);
   if (!background) frameFor(t)?.remove();
   if (!background) {
-    t.loading = chatGptCheck ? true : false;
-    if (activeTab() === t) { showFrameForTab(t); setLoading(chatGptCheck, 30, chatGptCheck ? `Preparing ${hostOf(browserUrl)} in Chromium…` : undefined); }
+    t.loading = false;
+    if (activeTab() === t) { showFrameForTab(t); setLoading(false); }
     hooks.dt?.onPageLoaded(t); hooks.applyExtensionsToTab?.(t);
   }
   else if (!t.renderWinner) { t.browserStatus = b.session.status || "ready"; }

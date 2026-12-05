@@ -62,3 +62,17 @@ test("sidePanel RPCs are routed by the host", () => {
   assert.match(extensions, /case "sidePanel\.getOptions"/);
   assert.match(extensions, /Deliberately no `enabled` key/);
 });
+
+test("an options page can always be dismissed from inside the dialog", () => {
+  // OpenAI-style install flows open options on install; without a close control
+  // the full-viewport dialog covered the browser with only Escape as an exit.
+  assert.match(extensions, /if \(!popup\) \{\s*\n\s*const close = document\.createElement\("button"\);/);
+  assert.match(extensions, /close\.setAttribute\("aria-label", `Close \$\{rec\.name\} \$\{docked \? "panel" : "options"\}`\)/);
+  assert.match(css, /\.ext-page-host\.is-options \.ext-page-close\{/);
+});
+
+test("a toolbar action is not reported unsupported when its popup builds at runtime", () => {
+  assert.match(actions, /const popupPath = extension\.action\.defaultPopup/);
+  assert.match(actions, /Object\.hasOwn\(extension\.files \|\| \{\}, popupPath\)/);
+  assert.match(extensions, /actionAvailability\(\{ \.\.\.d, pages: d\.kind === "chrome" \? chromeRecord\(d\)\.pages : undefined \}/);
+});

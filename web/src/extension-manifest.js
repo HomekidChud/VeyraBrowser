@@ -672,7 +672,7 @@ export function buildExtensionShim(ext) {
   }
   // Namespaces that big extensions probe at startup. They accept every call and never fire, so the
   // extension boots instead of crashing; features that need real browser internals stay inactive.
-  var LENIENT = { webRequest: 1, webNavigation: 1, idle: 1, notifications: 1, declarativeNetRequest: 1, offscreen: 1, cookies: 1, windows: 1, downloads: 1, management: 1, browsingData: 1, history: 1, bookmarks: 1, topSites: 1, tts: 1, power: 1, system: 1, runtimeExtra: 1, extension: 1, declarativeContent: 1, proxy: 1, privacy: 1, search: 1, sessions: 1, fontSettings: 1, identity: 1, gcm: 1, instanceID: 1 };
+  var LENIENT = { webRequest: 1, webNavigation: 1, idle: 1, notifications: 1, debugger: 1, devtools: 1, declarativeNetRequest: 1, offscreen: 1, cookies: 1, windows: 1, downloads: 1, management: 1, browsingData: 1, history: 1, bookmarks: 1, topSites: 1, tts: 1, power: 1, system: 1, runtimeExtra: 1, extension: 1, declarativeContent: 1, proxy: 1, privacy: 1, search: 1, sessions: 1, fontSettings: 1, identity: 1, gcm: 1, instanceID: 1 };
   function lenientEvent() {
     var set = new Set();
     return { addListener: function (fn) { if (typeof fn === "function") set.add(fn); }, removeListener: function (fn) { set.delete(fn); }, hasListener: function (fn) { return set.has(fn); }, hasListeners: function () { return set.size > 0; }, addRules: function () {}, removeRules: function () {}, getRules: function (a, cb) { var f = typeof a === "function" ? a : cb; if (f) f([]); } };
@@ -805,7 +805,7 @@ export function buildExtensionShim(ext) {
   }
   runtime.onStartup = evt("runtime.onStartup");
   runtime.openOptionsPage = function (cb) { return settle(rpc("runtime.openOptionsPage"), cb); };
-  runtime.reload = function () {};
+  runtime.reload = function () { rpc("runtime.reload").catch(function () {}); };
   runtime.getPlatformInfo = function (cb) { return settle(Promise.resolve({ os: "linux", arch: "x86-64", nacl_arch: "x86-64" }), cb); };
   runtime.getBackgroundPage = function (cb) { return settle(Promise.resolve(self), cb); };
   tabs.update = function (tabId, props, cb) {
@@ -927,6 +927,25 @@ export function buildExtensionShim(ext) {
   scripting.removeCSS = scripting.insertCSS;
   tabs.TAB_ID_NONE = -1;
   tabs.remove = function (ids, cb) { return settle(rpc("tabs.remove", ids), cb); };
+  // Real Chrome hides the whole namespace when the permission was not granted;
+  // Veyra drops denied permissions, so probing extensions must see undefined
+  // behaviour rather than a hard crash. These settle with lastError instead.
+  tabs.captureVisibleTab = function (windowId, options, cb) {
+    if (typeof windowId === "object") { cb = options; options = windowId; windowId = undefined; }
+    if (typeof options === "function") { cb = options; options = undefined; }
+    return settle(rpc("tabs.captureVisibleTab", { windowId: windowId, options: options || {} }), cb);
+  };
+  tabs.reload = function (tabId, props, cb) {
+    if (typeof tabId === "object") { cb = props; props = tabId; tabId = undefined; }
+    if (typeof props === "function") { cb = props; props = undefined; }
+    return settle(rpc("tabs.reload", { tabId: tabId, props: props || {} }), cb);
+  };
+  tabs.goBack = function (tabId, cb) { return settle(rpc("tabs.goBack", { tabId: tabId }), cb); };
+  tabs.goForward = function (tabId, cb) { return settle(rpc("tabs.goForward", { tabId: tabId }), cb); };
+  tabs.setZoom = function (tabId, factor, cb) { return settle(Promise.resolve(), typeof tabId === "function" ? tabId : cb); };
+  tabs.getZoom = function (tabId, cb) { if (typeof tabId === "function") cb = tabId; return settle(Promise.resolve(1), cb); };
+  tabs.getZoomSettings = function (tabId, cb) { if (typeof tabId === "function") cb = tabId; return settle(Promise.resolve({ mode: "automatic", scope: "per-tab" }), cb); };
+  tabs.discard = function (ids, cb) { return settle(Promise.resolve(), cb); };
   tabs.highlight = function (info, cb) { return settle(rpc("tabs.highlight", info || {}), cb); };
   tabs.executeScript = function (id, details, cb) { if (typeof id === "object") { cb = details; details = id; } return settle(Promise.resolve([]), cb); };
   tabs.getCurrent = function (cb) { return settle(Promise.resolve(undefined), cb); };
