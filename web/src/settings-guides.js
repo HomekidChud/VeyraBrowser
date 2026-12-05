@@ -12,7 +12,7 @@ export const GUIDES = [
   {
     id: "veyra-relay-tutorial", title: "Run Veyra Relay on your computer", section: "vpn", link: "Open Veyra VPN", time: "0:33",
     description: "Pair a second computer so sites that refuse Veyra's address are fetched from your own connection.",
-    steps: ["Copy the whole relay command from Veyra; it carries a pairing code and a secret.", "Run it on the computer whose connection the site should see, then leave the window open.", "Use the pairing link to set up another computer for the same session. Keep both the code and the secret private — together they act as the relay's key."]
+    steps: ["Open Settings → Veyra VPN → Veyra Relay and press Copy command; the line already carries this session's code and secret.", "Run it on the computer whose connection the site should see, then leave the window open.", "Use the pairing link to set up another computer for the same session. Keep both the code and the secret private — together they act as the relay's key."]
   },
   {
     id: "video-playback-recovery", title: "Play video on streaming sites", section: "performance", link: "Open Performance", time: "0:20",
