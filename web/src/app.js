@@ -32,13 +32,23 @@ function ensureCastModule() {
 let adminModulePromise = null;
 let adminModuleRetries = 0;
 function ensureAdminModule() {
-
-  const url = "./admin.js?v=8.48.2-challenge";
-  adminModulePromise ||= import(adminModuleRetries ? `${url}&retry=${adminModuleRetries}` : url).catch(error => {
-    adminModulePromise = null;
-    adminModuleRetries++;
-    throw error;
-  });
+  // The specifier must stay a literal: a specifier built from a variable is
+  // left untouched by the bundler, so the built app asked for ./admin.js
+  // beside dist/app.js, where the file does not exist, and the console could
+  // never open. A failed load is retried once before the panel offers Retry.
+  if (!adminModulePromise) {
+    adminModulePromise = (adminModuleRetries ? import("./admin.js?retry") : import("./admin.js"))
+      .catch(async error => {
+        adminModulePromise = null;
+        if (adminModuleRetries === 0) {
+          adminModuleRetries += 1;
+          await new Promise(resolve => setTimeout(resolve, 600));
+          return ensureAdminModule();
+        }
+        adminModuleRetries += 1;
+        throw error;
+      });
+  }
   return adminModulePromise;
 }
 import { isYouTubeUrl, normalizeYouTubeUrl, youtubeEmbedUrl, youtubeFallbackHtml, youtubeWatchId, wireYouTubeDesk } from "./youtube.js?v=5";
