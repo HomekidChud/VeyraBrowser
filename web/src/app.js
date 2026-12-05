@@ -1269,7 +1269,7 @@ function onFrameLoad(t) {
   setTimeout(() => {
     if (!loadedFrame || frameFor(t) !== loadedFrame) return;
     if (t.zoom !== 1) dtCall(t, "ext.zoom", { zoom: t.zoom }, 4000).catch(() => {});
-    hooks.applyExtensionsToTab?.(t); hooks.dt?.onPageLoaded(t); pushKeybindings(t);
+    hooks.applyExtensionsToTab?.(t); hooks.dt?.onPageLoaded(t); pushKeybindings(t); hooks.scheduleChatGptWarm?.();
   }, 120);
 
   setTimeout(() => {
@@ -2851,6 +2851,11 @@ function chatGptWarmMs() {
 let chatGptWarmTimer = null;
 function scheduleChatGptWarm() {
   clearTimeout(chatGptWarmTimer);
+  // A tab that has never been warmed gets a short first pass so clearance is
+  // earned soon after landing; after that the full interval applies.
+  const firstPass = state.tabs.some(t => isChatGPTFlowHost(t.url)
+    && !t.chatGptWarmedAt && !t.browserSessionId && !t.chatGptWarmInFlight);
+  const delay = firstPass ? Math.min(8000, chatGptWarmMs()) : chatGptWarmMs();
   chatGptWarmTimer = setTimeout(() => {
     chatGptWarmTimer = null;
     try {
@@ -2860,7 +2865,7 @@ function scheduleChatGptWarm() {
         if (chatGptWarmDue(t, { now, intervalMs: interval })) { void warmChatGptLane(t, { force: true }); break; }
       }
     } finally { scheduleChatGptWarm(); }
-  }, chatGptWarmMs());
+  }, delay);
 }
 const warmSessions = new Set();
 function releaseWarmSessions(apiBase) {
