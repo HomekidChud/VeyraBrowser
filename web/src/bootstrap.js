@@ -54,7 +54,7 @@
   const startApplication = () => {
     if (appStarted) return;
     appStarted = true;
-    const app = document.createElement("script"); app.type = "module"; app.src = `${base}dist/app.js?v=96280dd57b2b2310`; document.body.appendChild(app);
+    const app = document.createElement("script"); app.type = "module"; app.src = `${base}dist/app.js?v=0d0f6382d2019b87`; document.body.appendChild(app);
     if (location.protocol === "https:" && "serviceWorker" in navigator) {
       const privateWindow = new URLSearchParams(location.search).get("incognito") === "1";
       if (!privateWindow) navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {});
@@ -70,6 +70,33 @@
   // a configured origin before app startup; with one server, run that probe in
   // parallel with the access-gate request to avoid serial backend latency.
   const endpointModule = `${base}src/api-endpoints.js?v=8.48.2-challenge`;
+  // A cold Render instance needs tens of seconds to answer. Replacing the tab
+  // with the maintenance screen and reloading every 15s threw away that wait
+  // and started it again, so a normal cold start looked like an outage. Keep
+  // the tab alive, say what is happening, and boot in place once /health answers.
+  const showApiWaking = () => {
+    document.title = "Veyra — starting";
+    document.documentElement.dataset.theme = document.documentElement.dataset.theme || "dark";
+    document.body.className = "";
+    document.body.innerHTML = `
+<main style="width:100%;max-width:460px;margin:12vh auto;padding:0 24px" role="status" aria-live="polite">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:26px"><svg width="30" height="30" viewBox="0 0 32 32" fill="none"><path d="M7 8.5l9 16 9-16" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="8.5" r="2.4" fill="#5b8cff"/></svg><b style="font-size:20px;letter-spacing:.5px">Veyra</b></div>
+  <div style="background:#14171d;border:1px solid #232732;border-radius:14px;padding:26px">
+    <span style="display:inline-block;background:rgba(91,140,255,.12);color:#9bb8ff;border:1px solid rgba(91,140,255,.35);font-size:12px;font-weight:600;padding:4px 10px;border-radius:99px;margin-bottom:14px">Starting</span>
+    <h1 style="font-size:22px;margin:0 0 8px">Waking the server</h1>
+    <p id="veyra-wake-message" style="color:#9aa3b2;margin:0">Veyra is starting its backend. This usually takes a few seconds and the page will continue on its own.</p>
+    <div style="margin-top:18px;height:3px;border-radius:99px;background:#1d2230;overflow:hidden"><div style="height:100%;width:38%;background:#5b8cff;border-radius:99px;animation:veyra-wake 1.4s ease-in-out infinite"></div></div>
+    <style>@keyframes veyra-wake{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}</style>
+    <p style="margin:16px 0 0;font-size:13px"><button type="button" id="veyra-wake-retry" style="background:none;border:0;color:#9bb8ff;padding:0;cursor:pointer;font:inherit">Reload now</button></p>
+  </div>
+</main>`;
+    document.body.style.cssText = "background:#0d0f13;color:#e8eaf0;font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:24px;margin:0";
+    document.getElementById("veyra-wake-retry")?.addEventListener("click", () => location.reload());
+    setTimeout(() => {
+      const message = document.getElementById("veyra-wake-message");
+      if (message) message.textContent = "The server is still starting. Larger instances can take up to a minute; this page will continue by itself.";
+    }, 15000);
+  };
   const showApiUnavailable = () => {
     document.title = "Veyra — switching servers";
     document.documentElement.dataset.theme = document.documentElement.dataset.theme || "dark";
@@ -104,6 +131,15 @@
   // deep links like /web/browse/ would otherwise request
   // /web/browse/config/boot.json and 404 on every load.
   const appRoot = new URL(base, location.href).href;
+  // Only reached when the first quick probe found nothing. Waiting here keeps
+  // the tab, so the boot continues rather than restarting from scratch.
+  const waitForApi = async (module, config) => {
+    showApiWaking();
+    try {
+      const healthy = await module.waitForHealthyEndpoint(config, { deadlineMs: 90_000 });
+      return !!healthy || globalThis.__VEYRA_API_READY__ !== false;
+    } catch { return false; }
+  };
   const chooseEndpoint = import(endpointModule).then(async module => {
     const config = await module.loadFailoverConfig({ baseUrl: appRoot });
     if (config.enabled && !config.rotate && config.fallbacks.length === 0) {
@@ -118,12 +154,12 @@
       });
       const [_, unlocked] = await Promise.all([endpointCheck, gateCheck]);
       if (!unlocked) return;
-      if (globalThis.__VEYRA_API_READY__ === false) { showApiUnavailable(); return; }
+      if (globalThis.__VEYRA_API_READY__ === false && !(await waitForApi(module, config))) { showApiUnavailable(); return; }
       startApplication();
       return;
     }
     await module.selectApiEndpoint({ config });
-    if (globalThis.__VEYRA_API_READY__ === false) { showApiUnavailable(); return; }
+    if (globalThis.__VEYRA_API_READY__ === false && !(await waitForApi(module, config))) { showApiUnavailable(); return; }
     startVeyra();
   }).catch(startVeyra);
 })();
