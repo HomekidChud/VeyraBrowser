@@ -2,7 +2,7 @@ import {
   API, BROWSER_API, API_ORIGIN, BROWSER_API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
   settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin,
   engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED
-} from "./core.js?v=8.36.1-resilience";
+} from "./core.js?v=8.52.3-browser-session-proof";
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
@@ -1492,7 +1492,8 @@ function ensureRemoteSurface() {
           if (activeTab() !== next.t || displayedRemote !== next.id) continue;
           try {
             await api(`/api/browser/session/${encodeURIComponent(next.id)}/input`, {
-              json: { ...next.payload, interactive: remoteFrames.interactive(next.id) }, timeoutMs: 5000
+              json: { ...next.payload, interactive: remoteFrames.interactive(next.id) }, timeoutMs: 5000,
+              proxySessionId: next.t.browserLaneSessionId || next.t.sessionId
             });
             if (activeTab() === next.t && displayedRemote === next.id) remoteFrames.refresh(next.id);
           } catch (e) { addLog("warn", `Chromium input failed: ${e.message}`); }
@@ -1684,7 +1685,7 @@ export async function ensureSession() {
 function adoptSession(body, resumed = false) {
   const limit = Number(body.timeLimitMs) || 0;
   state.serverLimitMs = limit;
-  state.session = { id: body.sessionId, startedAt: body.createdAt ? Date.parse(body.createdAt) : Date.now(), limitMs: limit, expiresAt: limit ? Date.now() + Number(body.remainingMs ?? limit) : Infinity, ephemeral: INCOGNITO || body.guest === true || !auth.user, controller: new AbortController() };
+  state.session = { id: body.sessionId, startedAt: body.createdAt ? Date.parse(body.createdAt) : Date.now(), limitMs: limit, expiresAt: limit ? Date.now() + Number(body.remainingMs ?? limit) : Infinity, ephemeral: INCOGNITO || body.guest === true || !auth.user, relayCode: String(body.relay?.code || ""), relaySecret: String(body.relay?.secret || ""), controller: new AbortController() };
   if (!INCOGNITO && auth.user) save("veyra-live-session", { id: body.sessionId, startedAt: state.session.startedAt });
   state.lastUserActivity = Date.now(); state.sessionWarned = {};
   addLog("info", `Session ${body.sessionId.slice(0, 8)} ${resumed ? "revisited" : "started"}${limit ? ` (${fmtClock(Number(body.remainingMs ?? limit))} remaining)` : ""}.`);
@@ -2435,8 +2436,9 @@ function showSiteRecovery(t = activeTab(), reason = "") {
 }
 // The one-line way to fetch a refused site from the visitor's own connection.
 function relayCommand() {
-  const id = String(state.session?.id || "");
-  return id ? `. Veyra Relay fetches it from your connection instead — run "node veyra-relay.js --code ${id}" on your computer` : "";
+  const code = String(state.session?.relayCode || "");
+  const secret = String(state.session?.relaySecret || "");
+  return code && secret ? `. Veyra Relay fetches it from your connection instead — run "node veyra-relay.js --code ${code} --secret ${secret}" on your computer` : "";
 }
 function renderError(t, kind, error) {
   t.view = "page"; t.loading = false;
@@ -2452,9 +2454,10 @@ function renderError(t, kind, error) {
   // A refusal decided on Veyra's network address cannot be argued away by the
   // page, but it can be fetched from the visitor's own connection. Name the
   // exact command for this session's code so the way through is right here.
-  const relayId = String(state.session?.id || "");
-  if (relayId && /SITE_BLOCKED|SECURITY_CHECK|FORBIDDEN|RATE_LIMITED/.test(String(record.code || ""))) {
-    record.hint = [record.hint, `Or run Veyra Relay on your own computer so this site is fetched from your connection: node veyra-relay.js --code ${relayId}`].filter(Boolean).join(" ");
+  const relayCode = String(state.session?.relayCode || "");
+  const relaySecret = String(state.session?.relaySecret || "");
+  if (relayCode && relaySecret && /SITE_BLOCKED|SECURITY_CHECK|FORBIDDEN|RATE_LIMITED/.test(String(record.code || ""))) {
+    record.hint = [record.hint, `Or run Veyra Relay on your own computer so this site is fetched from your connection: node veyra-relay.js --code ${relayCode} --secret ${relaySecret}`].filter(Boolean).join(" ");
   }
   t.errorCode = record.code;
   t.errorReport = errorReportText(record, { app: `Veyra ${VERSION}` });
@@ -2637,7 +2640,7 @@ function chatGptHandoffToFastProxy(t, handoffUrl, reason = "settled") {
   frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad");
   setFrameSrc(frame, tabProxyUrl(t, handoffUrl || t.url, "view", laneSessionId), t);
   if (activeTab() === t) { showFrameForTab(t); setLoading(true, 30, `Loading ${hostOf(handoffUrl || t.url)}…`); }
-  api(`/api/browser/session/${encodeURIComponent(browserId)}`, { method: "DELETE", timeoutMs: 5000 }).catch(() => {});
+  api(`/api/browser/session/${encodeURIComponent(browserId)}`, { method: "DELETE", timeoutMs: 5000, proxySessionId: laneSessionId }).catch(() => {});
   addLog("info", reason === "deadline"
     ? `ChatGPT was still busy in Chromium after ${Math.round(CHATGPT_CHROMIUM_DEADLINE_MS / 1000)}s; switched to Fast Proxy and released Chromium.`
     : "ChatGPT cleared its check in Chromium; switched to Fast Proxy and released Chromium.");
@@ -2666,7 +2669,7 @@ async function refreshRemote(t, loop = false) {
   clearTimeout(t.browserPoll);
   t.remoteStatusInFlight = expectedId;
   try {
-    const r = await api(`/api/browser/session/${encodeURIComponent(expectedId)}?summary=1`, { timeoutMs: 8000 });
+    const r = await api(`/api/browser/session/${encodeURIComponent(expectedId)}?summary=1`, { timeoutMs: 8000, proxySessionId: t.browserLaneSessionId || t.sessionId });
     if (t.browserSessionId !== expectedId) return;
     const s = r.session; const prev = t.url; t.lastBrowserUse = Date.now();
     const next = canonical(s.canonicalUrl);
@@ -2707,7 +2710,7 @@ async function refreshRemote(t, loop = false) {
       clearTimeout(t.browserPoll);
       if (displayedRemote === validatedId) clearRemoteSurface();
       googleProxyFrame(t);
-      api(`/api/browser/session/${encodeURIComponent(validatedId)}`, { method: "DELETE", timeoutMs: 5000 }).catch(() => {});
+      api(`/api/browser/session/${encodeURIComponent(validatedId)}`, { method: "DELETE", timeoutMs: 5000, proxySessionId: t.browserLaneSessionId || t.sessionId }).catch(() => {});
       addLog("info", "Google session validated in Chromium; returning to FAST_PROXY.");
       return;
     }
@@ -2743,7 +2746,7 @@ async function refreshRemote(t, loop = false) {
       t.renderWinner = "proxy";
       t.loading = false;
       if (activeTab() === t) { showFrameForTab(t); setLoading(false); }
-      api(`/api/browser/session/${encodeURIComponent(browserId)}`, { method: "DELETE", timeoutMs: 5000 }).catch(() => {});
+      api(`/api/browser/session/${encodeURIComponent(browserId)}`, { method: "DELETE", timeoutMs: 5000, proxySessionId: t.browserLaneSessionId || t.sessionId }).catch(() => {});
       // The check is behind us; a notice raised for an earlier challenge in
       // this tab must not sit over the verified page claiming it is still
       // verifying (poxel.io kept that banner while its own loader ran).
@@ -2849,7 +2852,7 @@ async function openBrowserSession(t, url, { background = false }, current) {
   const browserUrl = url;
   if (t.browserSessionId) {
     try {
-      const b = await api(`/api/browser/session/${encodeURIComponent(t.browserSessionId)}/navigate`, { json: { url: browserUrl, fastStart: !!background, captureOnNavigate: !isChatGPTFlowHost(browserUrl) }, timeoutMs: 70000 });
+      const b = await api(`/api/browser/session/${encodeURIComponent(t.browserSessionId)}/navigate`, { json: { url: browserUrl, fastStart: !!background, captureOnNavigate: !isChatGPTFlowHost(browserUrl) }, timeoutMs: 70000, proxySessionId: sid });
       if (!current()) return { stale: true };
       t.browserMode = "BROWSER_ENGINE"; t.youtubeEmbed = false; t.url = url || b.session.canonicalUrl || url;
       if (isChatGPTFlowHost(browserUrl)) { scheduleChatGptDeadline(t, browserUrl); t.loading = true; }
@@ -2903,7 +2906,7 @@ async function openBrowserSession(t, url, { background = false }, current) {
   }
   if (!current()) {
     if (b.session.id !== t.browserSessionId) {
-      try { await api(`/api/browser/session/${encodeURIComponent(b.session.id)}`, { method: "DELETE", timeoutMs: 5000 }); } catch {}
+      try { await api(`/api/browser/session/${encodeURIComponent(b.session.id)}`, { method: "DELETE", timeoutMs: 5000, proxySessionId: sid }); } catch {}
     }
     return { stale: true };
   }
@@ -2927,7 +2930,7 @@ async function stopBrowserSession(t) {
   if (!t?.browserSessionId) { if (t) t.browserMode = "FAST_PROXY"; if (activeTab() === t) clearRemoteSurface(); return; }
   const id = t.browserSessionId; t.browserSessionId = ""; t.browserMode = "FAST_PROXY"; t.browserStatus = ""; clearTimeout(t.browserPoll); clearTimeout(t.googleAuthValidationTimer); t.googleAuthValidationTimer = null;
   if (activeTab() === t) clearRemoteSurface();
-  try { await api(`/api/browser/session/${encodeURIComponent(id)}`, { method: "DELETE" }); } catch {}
+  try { await api(`/api/browser/session/${encodeURIComponent(id)}`, { method: "DELETE", proxySessionId: t.browserLaneSessionId || t.sessionId || state.session?.id }); } catch {}
 }
 
 export async function retryFullBrowser() {
@@ -2940,7 +2943,7 @@ export async function retryFullBrowser() {
   void startBrowserSession(t, t.url, { background: false }).catch(() => {});
   renderTabs();
 }
-async function remoteHistory(t, direction) { try { await api(`/api/browser/session/${encodeURIComponent(t.browserSessionId)}/history`, { json: { direction } }); remoteFrames?.refresh(t.browserSessionId); await refreshRemote(t, true); return true; } catch { return false; } }
+async function remoteHistory(t, direction) { try { await api(`/api/browser/session/${encodeURIComponent(t.browserSessionId)}/history`, { json: { direction }, proxySessionId: t.browserLaneSessionId || t.sessionId }); remoteFrames?.refresh(t.browserSessionId); await refreshRemote(t, true); return true; } catch { return false; } }
 
 export async function back() {
   const t = activeTab(); if (!t) return;
@@ -2988,7 +2991,7 @@ export async function reload({ hard = false } = {}) {
 }
 export async function stopLoad() {
   const t = activeTab(); if (!t) return;
-  if (t.browserSessionId) api(`/api/browser/session/${encodeURIComponent(t.browserSessionId)}/stop`, { method: "POST" }).catch(() => {});
+  if (t.browserSessionId) api(`/api/browser/session/${encodeURIComponent(t.browserSessionId)}/stop`, { method: "POST", proxySessionId: t.browserLaneSessionId || t.sessionId }).catch(() => {});
   try { frameFor(t)?.contentWindow?.stop?.(); } catch {}
   setLoading(false); toast("Stopped loading");
 }
@@ -2998,7 +3001,7 @@ export function pageCommand(type, payload = {}, t = activeTab()) {
   const targetOrigin = f.sandbox?.contains("allow-same-origin") ? tabFrameOrigin(t) : "*";
   try { f.contentWindow.postMessage({ type, ...payload }, targetOrigin); return true; } catch { return false; }
 }
-export function printPage() { const t = activeTab(); if (t?.view !== "page" || !t.url) { window.print(); return; } if (isRemote(t)) { window.open(`${API}/api/browser/session/${encodeURIComponent(t.browserSessionId)}/screenshot`, "_blank", "noopener"); return; } if (!pageCommand("veyra:print")) toast("This page can't be printed yet", { kind: "warn" }); }
+export function printPage() { const t = activeTab(); if (t?.view !== "page" || !t.url) { window.print(); return; } if (isRemote(t)) { const proof = encodeURIComponent(t.browserLaneSessionId || t.sessionId || state.session?.id || ""); window.open(`${API}/api/browser/session/${encodeURIComponent(t.browserSessionId)}/screenshot?proxySessionId=${proof}`, "_blank", "noopener"); return; } if (!pageCommand("veyra:print")) toast("This page can't be printed yet", { kind: "warn" }); }
 export function setZoom(z, t = activeTab()) {
   if (!t || t.view !== "page") { const s = Math.max(.8, Math.min(1.4, Number(z) || 1)); settings.fontScale = s; saveSettings(); document.documentElement.style.setProperty("--ui-scale", s); toast(`Veyra UI ${Math.round(s * 100)}%`); return; }
   t.zoom = Math.round(Math.max(.25, Math.min(5, Number(z) || 1)) * 100) / 100;
@@ -4142,7 +4145,7 @@ export async function connectVpn(profileId, { quiet = false } = {}) {
   pendingVpnConnections++;
   try {
     const s = await ensureSession();
-    const r = await api("/api/vpn/connect", { json: { sessionId: s.id, profileId } });
+    const r = await api("/api/vpn/connect", { json: { sessionId: s.id, profileId }, proxySessionId: s.id });
     if (state.session !== s) return;
     state.vpn.connected = true; state.vpn.profile = r.profile || null;
     if (!quiet) toast(`VPN connected · ${r.profile?.name || profileId}`);
@@ -4151,7 +4154,7 @@ export async function connectVpn(profileId, { quiet = false } = {}) {
 }
 export async function disconnectVpn() {
   if (!state.session) return;
-  await api("/api/vpn/disconnect", { json: { sessionId: state.session.id } });
+  await api("/api/vpn/disconnect", { json: { sessionId: state.session.id }, proxySessionId: state.session.id });
   state.vpn.connected = false; state.vpn.profile = null; toast("VPN disconnected"); reloadPagesAfterVpn(); $("vpnBtn").classList.toggle("on", false); updateIdentity();
 }
 function reloadPagesAfterVpn() {
@@ -4209,7 +4212,7 @@ async function renderVpnPanel() {
       if (b.dataset.connect) await connectVpn(b.dataset.connect);
       else if (b.dataset.test) { const r = await api("/api/vpn/test", { json: { profileId: b.dataset.test }, timeoutMs: 20000 }); toast(`Exit responded${r.exitIp ? ` · IP ${r.exitIp}` : ""}${r.latencyMs ? ` · ${r.latencyMs} ms` : ""}`); }
       else if (b.id === "vpnOff") await disconnectVpn();
-      else if (b.id === "vpnRotate") { const r = await api("/api/vpn/rotate", { json: { sessionId: state.session.id } }); toast(`Now using ${r.profile?.name || "a new exit"}`); reloadPagesAfterVpn(); }
+      else if (b.id === "vpnRotate") { const r = await api("/api/vpn/rotate", { json: { sessionId: state.session.id }, proxySessionId: state.session.id }); toast(`Now using ${r.profile?.name || "a new exit"}`); reloadPagesAfterVpn(); }
     } catch (err) { toast(err.message, { kind: "err" }); }
     renderVpnPanel(); };
   $("vpnAuto").onchange = e => { settings.vpnAutoProfile = e.target.value; saveSettings(); toast(e.target.value ? "New sessions will connect automatically" : "Automatic VPN off"); };

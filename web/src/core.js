@@ -271,6 +271,10 @@ export async function api(path, options = {}) {
   const apiBase = options.apiBase || (path.startsWith("/api/browser/") ? BROWSER_API : API);
   const isolatedBrowserLane = apiBase === BROWSER_API && BROWSER_API !== API;
   headers.set("X-Veyra-Request-ID", requestId);
+  // A browser-session route needs both the browser id (in the path) and the
+  // proxy session that owns that tab. The server refuses a request that only
+  // holds the browser id.
+  if (options.proxySessionId) headers.set("x-veyra-proxy-session", String(options.proxySessionId));
   if (requestToken && !isolatedBrowserLane) headers.set("Authorization", `Bearer ${requestToken}`);
   if (settings.adminToken && !isolatedBrowserLane) headers.set("X-Veyra-Admin-Token", settings.adminToken);
   let body = options.body;
