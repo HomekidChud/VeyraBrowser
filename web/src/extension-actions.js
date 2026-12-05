@@ -26,8 +26,13 @@ export function sameChromePackage(existing, incoming) {
 export function actionAvailability(extension, workerStatus) {
   if (extension?.kind !== "chrome" || !extension.action) return "No toolbar action";
   if (!extension.enabled) return "Disabled";
-  if (extension.action.defaultPopup && !extension.pages?.popup) return "Popup not supported";
-  if (extension.pages?.popup) return "";
+  // A stored extension record keeps its manifest and files, not the pages that
+  // are built from them at runtime, so a popup that works was reported as
+  // unsupported. Fall back to the manifest path and the bundled file.
+  const popupPath = extension.action.defaultPopup ? String(extension.action.defaultPopup).split(/[?#]/)[0] : "";
+  const popupBuilt = !!extension.pages?.popup || (!!popupPath && Object.hasOwn(extension.files || {}, popupPath));
+  if (popupPath && !popupBuilt) return "Popup not supported";
+  if (popupBuilt) return "";
   if (extension.pages?.sidepanel) return "";
   if (workerStatus !== "running") return "No running background";
   return "";

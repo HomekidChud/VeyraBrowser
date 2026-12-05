@@ -102,6 +102,9 @@
 .ext-page-close:hover{color:var(--text);border-color:var(--line-2)}
 .ext-page-host.is-options{inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,8,12,.62);backdrop-filter:blur(3px)}
 .ext-page-host.is-options .ext-page-frame{width:min(920px,94vw);height:86vh;border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.5)}
+/* The options dialog is centred, so its close button sits on the dialog corner
+   rather than in the viewport corner. */
+.ext-page-host.is-options .ext-page-close{top:calc(7vh + 8px);right:max(12px,calc((100vw - min(920px,94vw)) / 2 + 8px));z-index:3}
 .ext-page-frame{display:block;border:0;background:Canvas}
 
 @media(max-width:760px){

@@ -312,6 +312,20 @@ async function hostRpc(d, ctx, m) {
     case "scripting.registerContentScripts": case "scripting.updateContentScripts": case "scripting.unregisterContentScripts": case "scripting.getRegisteredContentScripts":
       return regRpc(d, kind, p);
     case "tabs.remove": { for (const id of [].concat(p ?? [])) { const t = B.state.tabs.find(x => x.id === id); if (t) B.closeTab?.(t.id); } return null; }
+    case "tabs.reload": {
+      const t = p?.tabId == null ? B.activeTab() : B.state.tabs.find(x => x.id === p.tabId);
+      if (!t) throw new Error(`No tab with id: ${p?.tabId}`);
+      B.reload?.(t);
+      return null;
+    }
+    case "tabs.goBack": B.back?.(); return null;
+    case "tabs.goForward": B.forward?.(); return null;
+    case "tabs.captureVisibleTab":
+      // Veyra renders tabs as proxied frames, not as OS windows, so there is no
+      // compositor surface to hand back. Extensions get a clear error instead of
+      // a blank image that looks like a successful capture.
+      throw new Error("tabs.captureVisibleTab is not available in Veyra Browser; capture the page with the Veyra screenshot action instead.");
+    case "runtime.reload": { const e = bgWorkers.get(d.id); if (e) restartBackgroundWorker(d, e); return null; }
     case "tabs.highlight": return null;
     case "runtime.openOptionsPage":
       if (!rec.pages?.options) throw new Error("This extension has no options page.");
@@ -400,6 +414,13 @@ function startBackground(d) {
   renderPinnedExtensions();
 }
 
+function restartBackgroundWorker(d, entry) {
+  try { entry?.worker?.terminate(); } catch {}
+  try { if (entry?.url) URL.revokeObjectURL(entry.url); } catch {}
+  bgWorkers.delete(d.id);
+  startBackground(d);
+}
+
 let extPanel = null;
 function closeExtPage() {
   if (!extPanel) return;
@@ -423,11 +444,15 @@ function openExtPage(d, slot) {
   frame.className = "ext-page-frame";
   frame.src = new URL("../ext-page/index.html", import.meta.url).href;
   wrap.appendChild(frame);
-  if (docked) {
+  // An options page fills the viewport, so without its own control the only
+  // ways out were Escape and a click on the thin backdrop margin. Extensions
+  // that open their options after install looked like they had taken the whole
+  // browser hostage. Every non-popup page now carries a close button.
+  if (!popup) {
     const close = document.createElement("button");
     close.type = "button";
     close.className = "ext-page-close";
-    close.setAttribute("aria-label", `Close ${rec.name} panel`);
+    close.setAttribute("aria-label", `Close ${rec.name} ${docked ? "panel" : "options"}`);
     close.textContent = "×";
     close.addEventListener("click", () => closeExtPage());
     wrap.appendChild(close);
@@ -976,7 +1001,10 @@ function openPuzzle(anchor = $("extBtn")) {
     <div class="ext-puzzle-list">
     ${devExts().map(d => {
       const action = d.kind === "chrome" && d.action;
-      const unavailable = actionAvailability(d, backgroundStatusOf(d.id));
+      // The stored record keeps the manifest and files, not the built pages, so
+      // checking it alone reported "Popup not supported" and disabled Run for
+      // extensions whose popup builds fine at runtime.
+      const unavailable = actionAvailability({ ...d, pages: d.kind === "chrome" ? chromeRecord(d).pages : undefined }, backgroundStatusOf(d.id));
       const scripts = d.kind === "chrome" ? chromeRecord(d).contentScripts || [] : null;
       const matching = onPage && (scripts ? scripts.some(group => matchesUrl(group.matches, t.url, group.excludeMatches)) : matches(d, t.url));
       const siteStatus = !d.enabled ? "Disabled" : scripts && !scripts.length ? "No page scripts" : !onPage ? "No website open" : matching ? "Matches this site" : "Does not match this site";
