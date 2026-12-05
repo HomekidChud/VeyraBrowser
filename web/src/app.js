@@ -59,6 +59,7 @@ import { describeError, errorReportText, normalizeErrorCode } from "./error-code
 import { isXnxxVideoPage } from "./video-routing.js?v=1";
 import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
 import { keepProxyWithRelay } from "./relay-escalation.js?v=1";
+import { readRelayPairing } from "./relay-pairing.js?v=1";
 
 const oldBookmarks = load("veyra-bookmarks", []);
 export const state = {
@@ -1736,9 +1737,45 @@ function adoptSession(body, resumed = false) {
   syncSearchAuth();
   return state.session;
 }
+// A pairing link is read once, at module load, and the fragment is cleared
+// immediately so routing and any refresh never see it again.
+const relayPairingFromLink = (() => {
+  const pairing = readRelayPairing(typeof location === "undefined" ? "" : location.hash);
+  if (pairing) {
+    try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
+  }
+  return pairing;
+})();
+let relayPairingPending = relayPairingFromLink;
+async function adoptRelayPairing() {
+  const pairing = relayPairingPending;
+  const session = state.session;
+  if (!pairing || !session) return false;
+  relayPairingPending = null;
+  try {
+    const body = await api(`/api/session/${encodeURIComponent(session.id)}/relay/pair`, {
+      json: { code: pairing.code },
+      headers: { "x-veyra-relay-secret": pairing.secret },
+      timeoutMs: 15000, noFailover: true
+    });
+    if (!body?.paired) throw new ApiError("The server did not accept this pairing.", 0, "RELAY_PAIR_FAILED");
+    session.relayCode = pairing.code;
+    session.relaySecret = pairing.secret;
+    relayHealth = { code: "", at: 0, connected: false };
+    addLog("info", "Pairing link applied: this session uses the relay that is already running.");
+    toast("Pairing link applied. This session browses through your relay.", { ms: 6000 });
+    hooks.onSessionChanged?.();
+    return true;
+  } catch (e) {
+    addLog("warn", `Pairing link refused: ${e.message}`);
+    toast(`Pairing link refused: ${e.message}`, { ms: 8000 });
+    return false;
+  }
+}
 async function startNewSession() {
   const body = await createSessionWithWake();
   adoptSession(body);
+  await adoptRelayPairing();
   if (settings.vpnAutoProfile) connectVpn(settings.vpnAutoProfile, { quiet: true }).catch(e => {
 
     settings.vpnAutoProfile = "";
