@@ -1,4 +1,4 @@
-import { api, API_ORIGIN, uid } from "./core.js?v=8.52.4-relay-guide";
+import { api, API_ORIGIN, uid } from "./core.js?v=8.53.0-session-capability";
 
 const pending = new Map();
 const listeners = new Set();

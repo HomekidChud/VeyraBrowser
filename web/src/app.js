@@ -1,8 +1,8 @@
 import {
   API, BROWSER_API, API_ORIGIN, BROWSER_API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
-  settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin,
+  settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin, sessionSecretFor,
   engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED
-} from "./core.js?v=8.52.4-relay-guide";
+} from "./core.js?v=8.53.0-session-capability";
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
@@ -1411,7 +1411,7 @@ function ensureRemoteSurface() {
   const img = v.querySelector("canvas");
   const ctx = img.getContext("2d", { alpha: false, desynchronized: true });
   const loading = $("remoteLoading"), error = $("remoteError"), label = $("remoteDelivery");
-  remoteFrames = makeRemoteFrames({ base: API, request: rawFetch,
+  remoteFrames = makeRemoteFrames({ base: API, request: rawFetch, sessionSecret: sessionSecretFor,
     draw(picture) {
       if (!ctx || !displayedRemote) return false;
       const w = picture.naturalWidth || picture.width, h = picture.naturalHeight || picture.height;
@@ -4863,7 +4863,7 @@ function wire() {
   });
   window.addEventListener("pagehide", () => {
     remoteFrames?.stop();
-    if (state.session?.ephemeral) navigator.sendBeacon?.(`${API}/api/session/${encodeURIComponent(state.session.id)}/close`, "");
+    if (state.session?.ephemeral) api(`/api/session/${encodeURIComponent(state.session.id)}/close`, { method: "POST", timeoutMs: 3000, keepalive: true, noFailover: true }).catch(() => {});
   });
   window.addEventListener("pageshow", event => {
     if (event.persisted && ephemeralSession()) location.reload();
