@@ -108,8 +108,9 @@ test("boot config defines the only fallback origins", async () => {
     doc: doc({ "veyra-api": "https://primary.example" }),
     locationLike: locationLike(),
     storage: storage(),
-    fetchImpl: async url => {
+    fetchImpl: async (url, options) => {
       assert.equal(url, "https://pages.example/VeyraBrowser/web/config/boot.json");
+      assert.equal(options.cache, "default", "static boot configuration should use the host's freshness policy");
       return jsonResponse({ apiBase: "https://primary.example", apiFallbacks: ["https://backup.example"], apiFailover: { probeTimeoutMs: 900 } });
     }
   });

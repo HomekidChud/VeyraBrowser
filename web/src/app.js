@@ -7,7 +7,6 @@ import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1"
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
 import { initUI } from "./ui.js?v=8.48.2-challenge";
-import { initDevtools } from "./devtools.js?v=8.44.10-diagnostics";
 import { maybeOfferRenew } from "./renew.js?v=8.36.0-workbench";
 import { accountDestination, GOOGLE_SIGN_IN, withGitHubSignupBookmark } from "./account-navigation.js?v=2";
 import { readVpnAvailability } from "./vpn-availability.js?v=1";
@@ -5055,15 +5054,21 @@ async function boot() {
       } else history.replaceState({}, "", routeUrl(/^\/search\/?$/.test(path) ? "/search/" : path) + suffix);
     } catch {}
     const t = makeTab(); state.tabs.push(t); state.activeId = t.id;
-    initUI(B); initDevtools(B);
+    initUI(B);
 
     // Settle the session before restored tabs can start a fresh one: a reload
     // used to mint a new session and then offer the older, still-live one back.
+    if (!/^\/admin(?:\/|$)/.test(currentRoute()) && auth.user) {
+      const bootMessage = $("veyraBootMessage");
+      if (bootMessage) bootMessage.textContent = "Restoring your session…";
+    }
     if (!/^\/admin(?:\/|$)/.test(currentRoute())) await revisitSavedSession();
     restoreTabState();
     renderTabs(); tickSession();
     applyRoute({ startup: true });
     applyStartup(params);
+    $("veyraBootScreen")?.remove();
+    void import("./devtools.js?v=8.44.10-diagnostics").then(module => module.initDevtools(B)).catch(error => addLog("warn", `Developer tools loaded later: ${error.message}`));
     startIncognitoAddressRotation();
 
     addLog("info", `Veyra ${VERSION} ready · API ${API}`);
@@ -5081,6 +5086,7 @@ document.addEventListener("error", event => {
   img.replaceWith(badge);
 }, true);
 function showFatal(error) {
+  $("veyraBootScreen")?.remove();
   const overlay = $("fatalOverlay"), message = $("fatalMessage"), reload = $("fatalReload");
   if (!overlay) return;
   overlay.classList.remove("hidden");

@@ -104,5 +104,5 @@ assert.match(appSource, /error-codes\.js\?v=\d+/, "the code module is loaded wit
 assert.match(appSource, /d\.kind === "network"[\s\S]{0,700}renderError\(t, "network"/, "a failed navigation renders the coded error screen");
 
 // ---------- shipped ----------
-assert.match(bootstrapSource, /src\/app\.js\?v=8\.\d+\.\d+-[a-z-]+/, "the shell requests a versioned app build");
+assert.match(bootstrapSource, /dist\/app\.js\?v=[a-f0-9]{16}/, "the shell requests the content-versioned production app bundle");
 console.log("error-codes: ok");

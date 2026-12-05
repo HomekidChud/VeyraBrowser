@@ -15,9 +15,30 @@
   <link rel="manifest" href="../manifest.webmanifest">
   <meta name="description" content="Veyra is a private, server-side web browser. Open any site through a fresh 2-minute session with its own cookies, VPN exit and real developer tools.">
   <title>Veyra</title>
-  <script src="../src/bootstrap.js?v=8.53.1-session-query"></script>
+    <link rel="modulepreload" href="../dist/app.js?v=e1e6240c7b3b2e3b">
+  <link rel="preload" as="style" href="../dist/app.css?v=99201f6ec7725ebe">
+  <script src="../src/bootstrap.js?v=08206b0c7f1f01a9"></script>
+  <style>
+    #veyraBootScreen{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;background:#0d0f13;color:#e8eaf0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+    #veyraBootScreen>div{display:grid;justify-items:center;gap:12px;padding:24px;text-align:center}
+    #veyraBootScreen .boot-brand{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:700;letter-spacing:.4px}
+    #veyraBootScreen .boot-mark{width:32px;height:32px}
+    #veyraBootScreen p{margin:4px 0 0;color:#aab2c0}
+    #veyraBootScreen .boot-spinner{width:22px;height:22px;border:2px solid #293244;border-top-color:#7da3ff;border-radius:50%;animation:veyra-boot-spin .8s linear infinite}
+    #veyraBootRetry{margin-top:8px;border:1px solid #53678e;border-radius:8px;background:#172033;color:#e8eaf0;padding:8px 14px;font:inherit;cursor:pointer}
+    @keyframes veyra-boot-spin{to{transform:rotate(360deg)}}
+    @media(prefers-reduced-motion:reduce){#veyraBootScreen .boot-spinner{animation:none}}
+  </style>
 </head>
 <body>
+  <div id="veyraBootScreen" role="status" aria-live="polite">
+    <div>
+      <div class="boot-brand"><svg class="boot-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M7 8.5l9 16 9-16" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="8.5" r="2.4" fill="#7da3ff"/></svg><span>Veyra</span></div>
+      <span class="boot-spinner" aria-hidden="true"></span>
+      <p id="veyraBootMessage">Connecting securely…</p>
+      <button id="veyraBootRetry" type="button" hidden>Reload Veyra</button>
+    </div>
+  </div>
   <svg class="svg-sprite" aria-hidden="true" width="0" height="0">
     <symbol id="logo" viewBox="0 0 32 32"><path d="M7 8.5l9 16 9-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="8.5" r="2.4" fill="var(--accent)"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>

@@ -124,7 +124,7 @@ export async function loadFailoverConfig({
       const timer = setTimeout(() => controller.abort(), bootTimeoutMs);
       try {
         const response = await fetchImpl(bootUrl, {
-          cache: "no-store", headers: { accept: "application/json" }, signal: controller.signal
+          cache: "default", headers: { accept: "application/json" }, signal: controller.signal
         });
         if (response.ok) {
           const type = response.headers?.get?.("content-type") || "";
