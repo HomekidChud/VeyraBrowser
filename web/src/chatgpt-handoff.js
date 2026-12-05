@@ -8,10 +8,28 @@ export function isChatGPTFlowHost(value) {
   return CHATGPT_HOST.test(host);
 }
 
-// ChatGPT is an authenticated single-page app. Proxying its document produced a
-// cookie-less shell that could never type or send a message, and handing the tab
-// off as soon as Chromium settled meant the composer was never reachable. These
-// hosts therefore stay on the streamed Chromium lane for the life of the tab:
-// the surface paints real frames and every keystroke is forwarded through the
-// same input route every other Chromium tab uses.
-export const CHATGPT_LANE = "chromium";
+// ChatGPT is served through the fast proxy by default: it is an ordinary bypass
+// page load and that lane is much quicker than a cold Chromium start. Chromium
+// is used deliberately, not constantly: a background pass clears the Cloudflare
+// check and exports its cookies into the tab's proxy session every so often, and
+// the tab escalates to the live streamed surface when the proxy itself is
+// challenged. A warm pass never takes over a tab that is already chatting.
+export const CHATGPT_LANE = "proxy-first";
+export const CHATGPT_WARM_DEFAULT_MS = 10 * 60 * 1000;
+export const CHATGPT_WARM_MIN_MS = 60 * 1000;
+
+export function chatGptWarmInterval(overrideMs) {
+  const value = Number(overrideMs);
+  if (Number.isFinite(value) && value > 0) return Math.max(CHATGPT_WARM_MIN_MS, value);
+  return CHATGPT_WARM_DEFAULT_MS;
+}
+
+// A warm pass is only useful when the tab is on the proxy (Chromium already
+// holds the cookies otherwise) and the browser lane has nothing better to do
+// with the tab.
+export function chatGptWarmDue(tab, { now = Date.now(), intervalMs = CHATGPT_WARM_DEFAULT_MS } = {}) {
+  if (!tab || !tab.url || !isChatGPTFlowHost(tab.url)) return false;
+  if (tab.browserSessionId || tab.chatGptWarmInFlight || tab.view !== "page") return false;
+  const last = Number(tab.chatGptWarmedAt) || 0;
+  return now - last >= intervalMs;
+}

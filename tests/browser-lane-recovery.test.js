@@ -25,15 +25,19 @@ test("the remote browser poll recovers SESSION_EXPIRED through the guarded lane-
   assert.match(appSource, /await openBrowserSession\(t, url, \{ background: true \}, current\)/);
 });
 
-test("ChatGPT and supported OpenAI aliases start Chromium without competing with a proxy page load", () => {
-  assert.match(appSource, /const deferProxyForChatGPT = isChatGPTFlowHost\(url\)/);
-  assert.match(appSource, /if \(isChatGPTFlowHost\(url\)\) return true;/);
-  assert.match(appSource, /if \(deferProxyForChatGPT\) \{\s*t\.browserMode = "BROWSER_ENGINE";\s*frameFor\(t\)\?\.remove\(\);/);
-  // A cold lane start plus the create request can exceed 12s, so ChatGPT gets
-  // its own longer bootstrap budget instead of failing over mid-create.
-  assert.match(appSource, /const softTimeoutMs = deferProxyForChatGPT \? CHATGPT_BOOTSTRAP_TIMEOUT_MS : leanFor\(url\) \? 12000 : 25000/);
-  assert.match(appSource, /if \(t\.browserStart\) return;/);
-  assert.match(appSource, /return switchToFastProxy\(t, url, session, t\.failoverReason\)/);
+test("ChatGPT stays on the fast proxy and refreshes Chromium clearance in the background", () => {
+  // Proxy-first: the tab is never forced onto Chromium and the proxy frame is
+  // never torn down for ChatGPT, so typing works the moment the page paints.
+  assert.doesNotMatch(appSource, /deferProxyForChatGPT/);
+  assert.doesNotMatch(appSource, /CHATGPT_BOOTSTRAP_TIMEOUT_MS/);
+  assert.match(appSource, /const softTimeoutMs = leanFor\(url\) \? 12000 : 25000/);
+  // The periodic pass opens a throwaway Chromium session beside the proxy page.
+  assert.match(appSource, /async function warmChatGptLane\(t, \{ force = false \} = \{\}\)/);
+  assert.match(appSource, /tabId: `warm-\$\{t\.id\}`, url: t\.url, proxySessionId: sid, fastStart: true, captureOnNavigate: false/);
+  // The warm session is always released, including when the page is closed.
+  assert.match(appSource, /if \(id\) \{\s*warmSessions\.delete\(id\);/);
+  assert.match(appSource, /addEventListener\("pagehide", \(\) => releaseWarmSessions\(BROWSER_API\)\)/);
+  assert.match(appSource, /scheduleChatGptWarm\(\);/);
 });
 
 test("remote typing buffers printable characters and accepts normal KeyboardEvent.code values", () => {

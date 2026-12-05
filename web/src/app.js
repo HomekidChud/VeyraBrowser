@@ -1,7 +1,7 @@
 import {
   API, BROWSER_API, API_ORIGIN, BROWSER_API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
   settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin, sessionSecretFor,
-  engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED
+  engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED, bootParam
 } from "./core.js?v=8.53.1-session-query";
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
@@ -22,7 +22,7 @@ import { blockPlaybackPopup, playbackPopupDecision, xhamsterPlaybackKey } from "
 import { canPark, diagnosticsAllowed, performanceMode } from "./velocity-model.js?v=2";
 import { makeRemoteFrames, streamPreset } from "./remote-frames.js?v=2";
 import { createGoogleAuthFlow, advanceGoogleAuthFlow, googleAuthRedirectComplete, GOOGLE_AUTH_PHASES } from "./google-auth-flow.js?v=1";
-import { isChatGPTFlowHost } from "./chatgpt-handoff.js?v=2";
+import { chatGptWarmDue, chatGptWarmInterval, isChatGPTFlowHost } from "./chatgpt-handoff.js?v=2";
 
 let castModulePromise = null;
 function ensureCastModule() {
@@ -1561,7 +1561,6 @@ function ensureRemoteSurface() {
   v.addEventListener("compositionend", e => { if (e.data) { flushTypedText(); send({ type: "type", text: e.data }); } });
   return v;
 }
-const CHATGPT_BOOTSTRAP_TIMEOUT_MS = 50000;
 function startRemoteFrames(t) {
   if (document.hidden || !isRemote(t) || t !== activeTab() || t.view !== "page") return;
   const id = t.browserSessionId;
@@ -1976,10 +1975,9 @@ function hostNeedsRealBrowser(url) {
     if (/(^|\.)roblox\.com$/.test(h) || /(^|\.)rbxcdn\.com$/.test(h)) return true;
     if (/(^|\.)browser\.lol$/.test(h)) return true;
     if (/(^|\.)now\.gg$/.test(h) || /(^|\.)geforce\.com$/.test(h)) return true;
-    // ChatGPT's sign-in flow sits behind a Cloudflare bot check and the chat
-    // itself streams over long-lived requests. Only a real browser can hold
-    // that session, so chatgpt.com and OpenAI's login hosts go to the lane.
-    if (isChatGPTFlowHost(url)) return true;
+    // ChatGPT is deliberately not in this list. Its proxy load is fast and is
+    // the default surface; Chromium is started for it on a schedule (to keep
+    // the clearance cookies fresh) or when the proxy copy is challenged.
     // Hard Cloudflare/Turnstile sites that can never finish the check inside the
     // fast proxy. Keep them on the browser lane so they load first time.
     if (/(^|\.)(nowsecure\.nl|poxel\.io|pixel\.io|nopecha\.com)$/.test(h)) return true;
@@ -2249,33 +2247,20 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
     if (strategy.forceBrowserHost) {
       t.loadStrategy = "browser"; t.renderWinner = ""; t.requiresBrowser = true;
 
-      const deferProxyForChatGPT = isChatGPTFlowHost(url);
-      // Do not load ChatGPT's heavyweight SPA in both Chromium and the proxy:
-      // competing app loads make both lanes slower. Chromium failure still
-      // switches to Fast Proxy below; other forced-browser hosts keep the
-      // existing immediate proxy fallback surface.
+      // Forced-browser hosts show the proxy copy immediately so the tab has a
+      // surface while Chromium starts; a Chromium-only view left them blank.
       if (loadFrame) {
-        if (deferProxyForChatGPT) {
-          t.browserMode = "BROWSER_ENGINE";
-          frameFor(t)?.remove();
-        } else {
-          t.browserMode = "FAST_PROXY";
-          const f = getOrCreateFrame(t);
-          f.removeAttribute("srcdoc");
-          f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-          f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad");
-          setProxyFrame(f, tabProxyUrl(t, url, "view", session.id, previousUrl));
-          if (activeTab() === t) showFrameForTab(t);
-        }
+        t.browserMode = "FAST_PROXY";
+        const f = getOrCreateFrame(t);
+        f.removeAttribute("srcdoc");
+        f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+        f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad");
+        setProxyFrame(f, tabProxyUrl(t, url, "view", session.id, previousUrl));
+        if (activeTab() === t) showFrameForTab(t);
       }
       void raceChromium();
 
-      // A cold lane start is ~11s and the create request itself can take ~14s,
-      // so a 12s guard fired while the session was still being created and
-      // dropped ChatGPT into a cookie-less fast proxy: the blank page with the
-      // "Fast (limited)" label. Give the bootstrap room; a real failure still
-      // reaches the create error path.
-      const softTimeoutMs = deferProxyForChatGPT ? CHATGPT_BOOTSTRAP_TIMEOUT_MS : leanFor(url) ? 12000 : 25000;
+      const softTimeoutMs = leanFor(url) ? 12000 : 25000;
       t.loadGuard = setTimeout(() => {
         if (!t.renderWinner && t.url === url && state.tabs.includes(t)) {
           if (!t.browserSessionId) {
@@ -2853,6 +2838,81 @@ async function openBrowserSession(t, url, { background = false }, current) {
   else if (!t.renderWinner) { t.browserStatus = b.session.status || "ready"; }
   return { ok: true };
 }
+// ChatGPT runs on the fast proxy, with Chromium used on purpose rather than
+// constantly. A background pass navigates the same URL in Chromium so its
+// Cloudflare clearance is earned and exported into this tab's proxy session,
+// then the lane slot is released. The tab keeps its proxy surface throughout:
+// nothing here touches t.browserSessionId or the visible frame.
+function chatGptWarmMs() {
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const override = local ? Number(bootParam("veyra_chatgpt_warm_ms")) : 0;
+  return chatGptWarmInterval(override);
+}
+let chatGptWarmTimer = null;
+function scheduleChatGptWarm() {
+  clearTimeout(chatGptWarmTimer);
+  chatGptWarmTimer = setTimeout(() => {
+    chatGptWarmTimer = null;
+    try {
+      const interval = chatGptWarmMs();
+      const now = Date.now();
+      for (const t of state.tabs) {
+        if (chatGptWarmDue(t, { now, intervalMs: interval })) { void warmChatGptLane(t, { force: true }); break; }
+      }
+    } finally { scheduleChatGptWarm(); }
+  }, chatGptWarmMs());
+}
+const warmSessions = new Set();
+function releaseWarmSessions(apiBase) {
+  for (const id of warmSessions) {
+    try { fetch(`${apiBase}/api/browser/session/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true, credentials: "omit" }).catch(() => {}); } catch {}
+  }
+  warmSessions.clear();
+}
+addEventListener("pagehide", () => releaseWarmSessions(BROWSER_API));
+addEventListener("beforeunload", () => releaseWarmSessions(BROWSER_API));
+
+async function warmChatGptLane(t, { force = false } = {}) {
+  if (!t || document.hidden || !isChatGPTFlowHost(t.url)) return false;
+  if (t.browserSessionId || t.chatGptWarmInFlight) return false;
+  if (!force && !chatGptWarmDue(t, { intervalMs: chatGptWarmMs() })) return false;
+  const sid = t.browserLaneSessionId || t.sessionId || state.session?.id;
+  if (!sid) return false;
+  const base = t.browserLaneSessionId ? BROWSER_API : API;
+  t.chatGptWarmInFlight = true;
+  let id = "";
+  try {
+    const created = await api("/api/browser/session", {
+      apiBase: base, timeoutMs: 45000, proxySessionId: sid,
+      json: { tabId: `warm-${t.id}`, url: t.url, proxySessionId: sid, fastStart: true, captureOnNavigate: false }
+    });
+    id = created?.session?.id || "";
+    if (id) warmSessions.add(id);
+    const deadline = Date.now() + 25000;
+    while (id && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      const status = await api(`/api/browser/session/${encodeURIComponent(id)}?summary=1`, { apiBase: base, timeoutMs: 8000, proxySessionId: sid }).catch(() => null);
+      if (!status) break;
+      const state_ = status.session?.status;
+      if (state_ === "NORMAL" || state_ === "VERIFICATION_REQUIRED" || state_ === "ERROR" || state_ === "CRASHED") break;
+      if (document.hidden) break;
+    }
+  } catch (e) {
+    addLog("debug", `ChatGPT lane refresh skipped: ${e.message}`);
+  } finally {
+    if (id) {
+      warmSessions.delete(id);
+      api(`/api/browser/session/${encodeURIComponent(id)}`, { method: "DELETE", apiBase: base, timeoutMs: 5000, proxySessionId: sid }).catch(() => {});
+    }
+    t.chatGptWarmInFlight = false; t.chatGptWarmedAt = Date.now();
+    renderTabsSoon();
+  }
+  addLog("info", "Refreshed ChatGPT clearance in Chromium; the page stays on Fast Proxy.");
+  return true;
+}
+hooks.warmChatGptLane = warmChatGptLane;
+hooks.scheduleChatGptWarm = scheduleChatGptWarm;
+
 async function stopBrowserSession(t) {
   if (!t?.browserSessionId) { if (t) t.browserMode = "FAST_PROXY"; if (activeTab() === t) clearRemoteSurface(); return; }
   const id = t.browserSessionId; t.browserSessionId = ""; t.browserMode = "FAST_PROXY"; t.browserStatus = ""; clearTimeout(t.browserPoll); clearTimeout(t.googleAuthValidationTimer); t.googleAuthValidationTimer = null;
@@ -4919,6 +4979,7 @@ async function boot() {
 
     addLog("info", `Veyra ${VERSION} ready · API ${API}`);
     void warmBrowserLane();
+    scheduleChatGptWarm();
   } catch (e) { showFatal(e); }
 }
 // CSP forbids inline handlers, so a failed tab favicon falls back to its
