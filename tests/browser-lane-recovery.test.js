@@ -39,7 +39,8 @@ test("ChatGPT stays on the fast proxy and refreshes Chromium clearance in the ba
   assert.match(appSource, /addEventListener\("pagehide", \(\) => releaseWarmSessions\(BROWSER_API\)\)/);
   assert.match(appSource, /scheduleChatGptWarm\(\);/);
   // A blank proxy page still escalates to Chromium rather than stranding the tab.
-  assert.match(appSource, /const chatGptBlank = reason === "empty-spa-shell" && isChatGPTFlowHost\(url\)/);
+  assert.match(appSource, /const chatGptBlank = isChatGPTFlowHost\(url\)/);
+  assert.match(appSource, /routeBrowserRequired\(t, t\.url, `\$\{t\.url\}\|runtime-silent`, "chatgpt-runtime-silent"\)/);
 });
 
 test("remote typing buffers printable characters and accepts normal KeyboardEvent.code values", () => {
