@@ -4,6 +4,7 @@ import { changeStudioAppearance, studioMarkup, wireStudio } from "./studio.js?v=
 import { performanceMarkup } from "./velocity.js?v=2";
 import { STREAM_PRESETS, streamPreset, measureVeyraConnection } from "./remote-frames.js?v=1";
 import { settingsPins, settingSearchTerms, settingTextMatches } from "./settings-model.js?v=1";
+import { relayCommand, maskRelaySecret, relayStatusText, RELAY_SCRIPT_URL } from "./relay-command.js?v=1";
 import { BINDING_KEY_GROUPS, assignableBinding, buildShortcutBinding, shortcutClashes, storeShortcutKeys } from "./shortcuts-model.js?v=2";
 import { GUIDES } from "./settings-guides.js?v=2";
 import { SEARCH_PRIVACY, searchPrivacy } from "./search-privacy.js?v=1";
@@ -159,6 +160,10 @@ function vpnSection() {
   return section("vpn", "Veyra VPN", "", `
     ${row("Status", B.state.vpn?.connected ? `Connected to ${B.state.vpn.profile?.name || "an exit"}` : "Not connected", `<button class="btn" data-act="openVpn">Open VPN</button>`)}
     ${row("Connect automatically", settings.vpnAutoProfile ? `New sessions use ${settings.vpnAutoProfile}.` : "Off. Choose an exit in the VPN page.", settings.vpnAutoProfile ? `<button class="btn" data-act="vpnAutoOff">Turn off</button>` : "")}
+    <div class="s-row" style="display:block">
+      <div class="s-label"><b>Veyra Relay</b><span>Fetch sites that refuse Veyra from this computer's connection. One command, nothing to install — Node 18+ is the only requirement.</span></div>
+      <div class="relay-card" id="relayCard"><span class="muted small">Loading…</span></div>
+    </div>
     <div class="s-row" style="display:block">
       <div class="s-label"><b>Your VPN profiles</b><span>Add your own VPN provider, run a VeyraVPN Node at home, or import a WireGuard config. Profiles are saved to your account and sync across sessions.</span></div>
       <div class="custom-vpn-list" id="customVpnList"><span class="muted small">Loading…</span></div>
@@ -325,6 +330,7 @@ function render(active, reuseSearch = false) {
   if (!q && cur === "about") loadAbout();
   if (!q && cur === "neural") void loadNeuralStats();
   if (!q && cur === "vpn") renderVpnList();
+  if (!q && cur === "vpn") void renderRelayCard();
   if (!q && cur === "admin" && isAdmin()) loadAdmin();
 }
 
@@ -494,6 +500,18 @@ async function act(a, el) {
     }
     case "reset": if (await confirmDialog("Reset settings?", "All settings go back to their defaults. Bookmarks, history and extensions are kept.", "Reset")) { resetSettings(); toast("Settings reset"); render(curSection()); } return;
     case "copyApi": return copyText(API);
+    case "copyRelayCommand": {
+      const session = B.state.session;
+      const command = relayCommand({ code: session?.relayCode, secret: session?.relaySecret });
+      if (!command) return toast("Start a new session for a relay command", { kind: "err" });
+      return copyText(command);
+    }
+    case "copyRelayCommandWindows": {
+      const session = B.state.session;
+      const command = relayCommand({ code: session?.relayCode, secret: session?.relaySecret, platform: "win" });
+      if (!command) return toast("Start a new session for a relay command", { kind: "err" });
+      return copyText(command);
+    }
     case "applyServerConnection": {
       const mode = settings.serverMode;
       const api = mode === "local" ? normalizeApiUrl(settings.localServerUrl || "http://localhost:10000") : normalizeApiUrl(settings.customServerUrl);
@@ -675,6 +693,45 @@ async function renderVpnList() {
       </div>
     </div>
   `).join("");
+}
+
+async function relayCredentials() {
+  const session = B.state.session;
+  if (!session?.id) return null;
+  if (session.relayCode && session.relaySecret) {
+    return { code: String(session.relayCode), secret: String(session.relaySecret), connected: session.relayConnected === true };
+  }
+  try {
+    const r = await api(`/api/session/${session.id}/relay`, { timeoutMs: 8000 });
+    if (!r?.code || !r?.secret) return null;
+    session.relayCode = String(r.code);
+    session.relaySecret = String(r.secret);
+    session.relayConnected = r.connected === true;
+    return { code: session.relayCode, secret: session.relaySecret, connected: session.relayConnected };
+  } catch { return null; }
+}
+
+async function renderRelayCard() {
+  const el = $("relayCard");
+  if (!el) return;
+  const creds = await relayCredentials();
+  if (!creds) {
+    el.innerHTML = `<p class="muted small">Relay credentials are issued with each session. ${B.state.session?.id ? "Start a new session to get a command." : "Open a session first."}</p>`;
+    return;
+  }
+  const command = relayCommand(creds);
+  if (!command) {
+    el.innerHTML = `<p class="muted small">This session has no usable relay credentials. Start a new session.</p>`;
+    return;
+  }
+  el.innerHTML = `
+    <pre class="relay-command">${esc(maskRelaySecret(command))}</pre>
+    <div class="relay-actions">
+      <button class="btn primary sm" data-act="copyRelayCommand">Copy command</button>
+      <button class="btn ghost sm" data-act="copyRelayCommandWindows">Copy for Windows</button>
+      <a class="btn ghost sm" href="${esc(RELAY_SCRIPT_URL)}" target="_blank" rel="noopener" download>Download script</a>
+    </div>
+    <p class="muted small relay-note">${esc(relayStatusText(creds))} Paste it in Terminal on the computer whose connection the site should see. The secret is masked here and copied in full, and it stops working when this session ends.</p>`;
 }
 
 async function decodeVeyraNodeCode(input) {
