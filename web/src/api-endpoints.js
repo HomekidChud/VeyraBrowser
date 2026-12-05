@@ -232,6 +232,51 @@ export async function selectApiEndpoint({
   return setActiveApi(healthy || cfg.primary, storage);
 }
 
+/**
+ * Wait for a sleeping backend instead of treating it as dead.
+ *
+ * A hosted instance that has been idle takes tens of seconds to answer its
+ * first request, which is far longer than the health probe's timeout. Giving up
+ * after one probe turned a normal cold start into the "all servers are down"
+ * screen and a reload loop. This keeps probing with a growing timeout until the
+ * deployment's deadline, and reports the first origin that answers.
+ */
+export async function waitForHealthyEndpoint(config, {
+  fetchImpl = typeof fetch !== "undefined" ? fetch : null,
+  storage = typeof localStorage !== "undefined" ? localStorage : null,
+  deadlineMs = 75_000,
+  now = Date.now,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+} = {}) {
+  const cfg = config;
+  if (!cfg) return "";
+  if (!cfg.enabled) {
+    try { globalThis.__VEYRA_API_READY__ = null; } catch {}
+    return setActiveApi(cfg.primary, storage);
+  }
+  if (!fetchImpl) return "";
+  const candidates = [cfg.primary, ...cfg.fallbacks].filter(Boolean);
+  if (!candidates.length) return "";
+  const started = now();
+  for (let attempt = 1; ; attempt += 1) {
+    const remaining = deadlineMs - (now() - started);
+    if (remaining <= 0) break;
+    // A cold instance answers slowly, so each retry gets more room.
+    const timeoutMs = Math.min(Math.max(cfg.timeoutMs, 1000) * Math.min(attempt, 8), remaining);
+    for (const api of candidates) {
+      if (await probeApiEndpoint(api, { fetchImpl, timeoutMs })) {
+        try { globalThis.__VEYRA_API_READY__ = true; } catch {}
+        return setActiveApi(api, storage);
+      }
+    }
+    const pause = Math.min(5000, 400 * attempt);
+    if (deadlineMs - (now() - started) <= pause) break;
+    await sleep(pause);
+  }
+  try { globalThis.__VEYRA_API_READY__ = false; } catch {}
+  return "";
+}
+
 /** Find a healthy origin other than `current`; used after a network failure. */
 export async function findAlternativeApi(current, {
   doc = typeof document !== "undefined" ? document : null,
