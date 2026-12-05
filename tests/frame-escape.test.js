@@ -17,7 +17,7 @@ assert.match(watchdog, /if \(t\.escapeRecoveries > 3\) \{/, "recovery must be ca
 assert.match(watchdog, /t\.pageLoad !== pageLoad \|\| t\.escapeProbe !== probe/, "a newer navigation or probe must invalidate stale timers");
 assert.match(watchdog, /showSiteRecovery\(t,/, "a repeated failure must offer an explicit recovery action");
 
-assert.match(src, /if \(d\.type === "veyra:embed-probe-ack"\) \{ t\.lastRuntimeAckAt = Date\.now\(\); t\.escapeRecoveries = 0; return; \}/, "probe acks must reset the recovery counter");
+assert.match(src, /if \(d\.type === "veyra:embed-probe-ack"\) \{ t\.lastRuntimeAckAt = Date\.now\(\); t\.escapeRecoveries = 0; hooks\.scheduleChatGptWarm\?\.\(\); return; \}/, "probe acks must reset the recovery counter");
 
 assert.match(src, /function setFrameSrc\(f, src, tab = null\) \{/, "the forced frame-src helper must exist");
 assert.match(src, /if \(f\.src === src\) f\.removeAttribute\("src"\);/, "an identical src must be dropped before reassignment so the frame reloads");
