@@ -15,6 +15,11 @@ export const GUIDES = [
     steps: ["Copy the whole relay command from Veyra; it carries a pairing code and a secret.", "Run it on the computer whose connection the site should see, then leave the window open.", "Use the pairing link to set up another computer for the same session. Keep both the code and the secret private — together they act as the relay's key."]
   },
   {
+    id: "video-playback-recovery", title: "Play video on streaming sites", section: "performance", link: "Open Performance", time: "0:20",
+    description: "What Veyra changed so a player keeps going after an ad, and what to try if one still stalls.",
+    steps: ["When a site's player receives an expired media signature, Veyra now re-issues one from the same page instead of letting playback fail.", "Let a pre-roll ad finish, then press play once; a click during the ad follows the advertiser instead of the video.", "If a player stays on a spinner, reload the tab once so the page and its media share a fresh session token."]
+  },
+  {
     id: "performance-profiles", title: "Choose a performance profile", section: "performance", link: "Open Performance", time: "0:15",
     description: "Compare profiles and see what the connection test measures.",
     steps: ["Open Settings → Performance and pick Standard, Balanced or Boost.", "Use Tab parking to unload an eligible background page until you reopen it.", "Test connection measures the round trip to Veyra, not game ping or FPS."]
