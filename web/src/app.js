@@ -23,6 +23,7 @@ import { canPark, diagnosticsAllowed, performanceMode } from "./velocity-model.j
 import { makeRemoteFrames, streamPreset } from "./remote-frames.js?v=2";
 import { createGoogleAuthFlow, advanceGoogleAuthFlow, googleAuthRedirectComplete, GOOGLE_AUTH_PHASES } from "./google-auth-flow.js?v=1";
 import { chatGptWarmDue, chatGptWarmInterval, isChatGPTFlowHost } from "./chatgpt-handoff.js?v=2";
+import { sessionResumeAction } from "./session-resume.js?v=1";
 
 let castModulePromise = null;
 function ensureCastModule() {
@@ -1690,7 +1691,7 @@ function adoptSession(body, resumed = false) {
   const limit = Number(body.timeLimitMs) || 0;
   state.serverLimitMs = limit;
   state.session = { id: body.sessionId, startedAt: body.createdAt ? Date.parse(body.createdAt) : Date.now(), limitMs: limit, expiresAt: limit ? Date.now() + Number(body.remainingMs ?? limit) : Infinity, ephemeral: INCOGNITO || body.guest === true || !auth.user, relayCode: String(body.relay?.code || ""), relaySecret: String(body.relay?.secret || ""), controller: new AbortController() };
-  if (!INCOGNITO && auth.user) save("veyra-live-session", { id: body.sessionId, startedAt: state.session.startedAt });
+  if (!INCOGNITO && auth.user) { save("veyra-live-session", { id: body.sessionId, startedAt: state.session.startedAt }); claimSessionOwner(body.sessionId); }
   state.lastUserActivity = Date.now(); state.sessionWarned = {};
   addLog("info", `Session ${body.sessionId.slice(0, 8)} ${resumed ? "revisited" : "started"}${limit ? ` (${fmtClock(Number(body.remainingMs ?? limit))} remaining)` : ""}.`);
   startSessionTimer(); startSessionHeartbeat();
@@ -1715,7 +1716,9 @@ function startSessionHeartbeat() {
   clearInterval(state.sessionHeartbeat);
   state.sessionHeartbeat = setInterval(async () => {
     const s = state.session;
-    if (!s || document.visibilityState !== "visible" || Date.now() - state.lastUserActivity > 55000) return;
+    if (!s) return;
+    touchSessionOwner(s.id);
+    if (document.visibilityState !== "visible" || Date.now() - state.lastUserActivity > 55000) return;
     try {
       const body = await api(`/api/session/${encodeURIComponent(s.id)}/heartbeat`, { method: "POST", timeoutMs: 8000 });
       if (body?.remainingMs != null && s.expiresAt !== Infinity) s.expiresAt = Date.now() + Number(body.remainingMs);
@@ -1723,13 +1726,41 @@ function startSessionHeartbeat() {
   }, 20000);
 }
 function markUserActivity() { state.lastUserActivity = Date.now(); }
+function sessionTabId() {
+  try {
+    let id = sessionStorage.getItem("veyra-tab-id");
+    if (!id) { id = uid(); sessionStorage.setItem("veyra-tab-id", id); }
+    return id;
+  } catch { return "no-storage"; }
+}
+function claimSessionOwner(id) {
+  if (!id) return;
+  save("veyra-session-owner", { id, tabId: sessionTabId(), at: Date.now() });
+}
+function touchSessionOwner(id) {
+  const owner = load("veyra-session-owner", null);
+  if (owner?.id === id && owner.tabId === sessionTabId()) save("veyra-session-owner", { id, tabId: owner.tabId, at: Date.now() });
+}
 async function revisitSavedSession() {
   if (INCOGNITO || !auth.user) return false;
   const saved = load("veyra-live-session", null);
+  const action = sessionResumeAction({ savedId: saved?.id, owner: load("veyra-session-owner", null), tabId: sessionTabId() });
+  if (action === "new-session") {
+    // Another live tab owns it, or there is nothing saved: never adopt someone
+    // else's session and never offer to close it.
+    if (saved?.id) addLog("info", "Starting a separate session; your other Veyra tab keeps the previous one.");
+    return false;
+  }
   if (!saved?.id) return false;
   let body;
   try { body = await api(`/api/session/${encodeURIComponent(saved.id)}`, { timeoutMs: 8000 }); } catch { return false; }
   if (!body?.active || body.guest || body.incognito) { remove("veyra-live-session"); return false; }
+  if (action === "resume-silent") {
+    // A reload in the tab that owns the session simply continues it.
+    adoptSession(body, true);
+    addLog("info", "Resumed your session in this tab.");
+    return true;
+  }
   return await new Promise(resolve => {
     const overlay = $("sessionResumeOverlay"); if (!overlay) return resolve(false);
     $("sessionResumeText").textContent = `Session ${String(saved.id).slice(0, 8)}… is still available with ${body.remainingMs == null ? "no fixed time limit" : fmtClock(body.remainingMs)} remaining. Revisit it or start at home.`;
@@ -5002,9 +5033,11 @@ async function boot() {
     const t = makeTab(); state.tabs.push(t); state.activeId = t.id;
     initUI(B); initDevtools(B);
 
+    // Settle the session before restored tabs can start a fresh one: a reload
+    // used to mint a new session and then offer the older, still-live one back.
+    if (!/^\/admin(?:\/|$)/.test(currentRoute())) await revisitSavedSession();
     restoreTabState();
     renderTabs(); tickSession();
-    if (!/^\/admin(?:\/|$)/.test(currentRoute())) await revisitSavedSession();
     applyRoute({ startup: true });
     applyStartup(params);
     startIncognitoAddressRotation();
