@@ -48,6 +48,7 @@ import { DIRECT_SITE_NOTICE, SLOW_PROXY_NOTICE, originalSiteUrl, proxyStatusNoti
 import { describeError, errorReportText, normalizeErrorCode } from "./error-codes.js?v=2";
 import { isXnxxVideoPage } from "./video-routing.js?v=1";
 import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
+import { keepProxyWithRelay } from "./relay-escalation.js?v=1";
 
 const oldBookmarks = load("veyra-bookmarks", []);
 export const state = {
@@ -1327,6 +1328,24 @@ async function serverChromiumAvailable() {
   state.server.chromiumEnabled = await probeServerChromium();
   return state.server.chromiumEnabled;
 }
+// Is a relay actually carrying this session right now? Cached briefly so a
+// page load does not ask once per challenge message.
+let relayHealth = { code: "", at: 0, connected: false };
+async function relayConnectedForSession() {
+  const code = String(state.session?.relayCode || "");
+  const secret = String(state.session?.relaySecret || "");
+  if (!code || !secret) return false;
+  if (relayHealth.code === code && Date.now() - relayHealth.at < 20000) return relayHealth.connected;
+  let connected = false;
+  try {
+    const status = await api(`/api/relay/status?code=${encodeURIComponent(code)}`, {
+      timeoutMs: 4000, headers: { "x-veyra-relay-secret": secret }, noFailover: true
+    });
+    connected = !!(status && status.connected);
+  } catch { connected = false; }
+  relayHealth = { code, at: Date.now(), connected };
+  return connected;
+}
 async function routeBrowserRequired(t, url, key, reason) {
   const frame = frameFor(t), load = t.pageLoad;
   const current = () => state.tabs.includes(t) && t.view === "page" && t.url === url
@@ -1345,6 +1364,14 @@ async function routeBrowserRequired(t, url, key, reason) {
   // Only Cloudflare challenges and must-have-Chromium hosts may leave the fast proxy;
   // blank-shell/hydration/service-worker heuristics must never flip video sites.
   const securityReason = /^security-(check|challenge)$/.test(String(reason || ""));
+  // A security check comes from the address, not the browser. Chromium runs on
+  // VeyraServer and meets the same check, so with a relay connected the host
+  // stays here and the relay fetches it from the visitor's connection.
+  if (keepProxyWithRelay({ relayConnected: securityReason && await relayConnectedForSession(), reason })) {
+    addLog("info", `${hostOf(url)} wants a security check; your Veyra Relay carries this host, so staying on FAST_PROXY.`);
+    offerRecovery();
+    return;
+  }
   // ChatGPT runs on the fast proxy first. When that proxy page comes back blank
   // (a datacenter IP Cloudflare will not serve), the tab escalates to the
   // Chromium lane instead of leaving the user on a dead page.
@@ -4745,6 +4772,10 @@ async function handleMessage(e) {
     const blockable = state.challengeNotice.kind === "cloudflare" || state.challengeNotice.kind === "turnstile";
     if (blockable && !CHROMIUM_TRY_DISABLED && settings.challengeHandoff !== false
         && !interceptAccount(u, t.url) && !isRemote(t)) {
+      if (keepProxyWithRelay({ relayConnected: await relayConnectedForSession(), reason: "security-challenge" })) {
+        addLog("info", `${hostOf(u)} wants a security check; the relay carries it, so Chromium is not started.`);
+        return;
+      }
       t.challengeTried ||= new Set();
       if (!t.challengeTried.has(u)) {
         t.challengeTried.add(u);
@@ -4767,6 +4798,11 @@ async function handleMessage(e) {
 
     if (CHROMIUM_TRY_DISABLED) { toast("This site wants a security check, which Veyra can't complete through the fast proxy yet. Open it directly or retry through Veyra.", { kind: "warn", ms: 6000 }); return; }
     if (!d.manual && (!d.auto || settings.challengeHandoff === false || t.challengeTried.has(u))) { if (!d.manual) toast("This site wants a security check. Use \u201cVerify in real Chromium\u201d to complete it", { kind: "warn", ms: 5000 }); return; }
+    if (keepProxyWithRelay({ relayConnected: await relayConnectedForSession(), reason: "security-challenge" })) {
+      addLog("info", `${hostOf(u)} wants a security check; your Veyra Relay carries it, so the page stays on FAST_PROXY.`);
+      toast("Your relay is fetching this site from your own connection, so Chromium is not needed.", { ms: 5000 });
+      return;
+    }
     t.challengeTried.add(u);
 
     t.challengeEscalated = true; t.wasVerifying = false; t.challengeReturned = false;
