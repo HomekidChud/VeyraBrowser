@@ -87,20 +87,28 @@ export function latestFramePump({ decode, draw, requestPaint, cancelPaint, faile
   };
 }
 
-export function loadSnapshot(url, { signal } = {}) {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(new Error("Screenshot cancelled"));
-    const img = new Image();
-    const cleanup = () => { signal?.removeEventListener("abort", abort); img.onload = null; img.onerror = null; };
-    const abort = () => { cleanup(); img.removeAttribute("src"); reject(new Error("Screenshot cancelled")); };
-    img.onload = () => { cleanup(); resolve(img); };
-    img.onerror = () => { cleanup(); reject(new Error("Screenshot unavailable")); };
-    signal?.addEventListener("abort", abort, { once: true });
-    img.src = url;
-  });
+export async function loadSnapshot(url, { signal, request = fetch, headers = {} } = {}) {
+  // The screenshot needs the session secret, which must not travel in a URL.
+  // Fetch the bytes with the header, then decode them through a blob URL.
+  const response = await request(url, { headers, credentials: "omit", cache: "no-store", signal });
+  if (!response.ok) throw new Error("Screenshot unavailable");
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    return await new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(new Error("Screenshot cancelled"));
+      const img = new Image();
+      const cleanup = () => { signal?.removeEventListener("abort", abort); img.onload = null; img.onerror = null; };
+      const abort = () => { cleanup(); img.removeAttribute("src"); reject(new Error("Screenshot cancelled")); };
+      img.onload = () => { cleanup(); resolve(img); };
+      img.onerror = () => { cleanup(); reject(new Error("Screenshot unavailable")); };
+      signal?.addEventListener("abort", abort, { once: true });
+      img.src = objectUrl;
+    });
+  } finally { URL.revokeObjectURL(objectUrl); }
 }
 
-export function makeRemoteFrames({ base, request = fetch, draw, onState = () => {}, firstFrameTimeoutMs = 20000 }) {
+export function makeRemoteFrames({ base, request = fetch, draw, onState = () => {}, firstFrameTimeoutMs = 20000, sessionSecret = () => "" }) {
   let run = null;
   const report = (job, state, data = {}) => { if (run === job) onState(state, data); };
   const stop = () => {
@@ -125,7 +133,8 @@ export function makeRemoteFrames({ base, request = fetch, draw, onState = () => 
     job.abort.signal.addEventListener("abort", cancel, { once: true });
     const deadline = setTimeout(cancel, 6500);
     try {
-      const img = await loadSnapshot(shotUrl(job), { signal: ctl.signal });
+      const secret = String(sessionSecret(job.owner) || "");
+      const img = await loadSnapshot(shotUrl(job), { signal: ctl.signal, request, headers: secret ? { "X-Veyra-Session-Secret": secret } : {} });
       if (run === job) {
         if (draw(img) === false) return;
         job.hasPainted = true;
@@ -160,7 +169,7 @@ export function makeRemoteFrames({ base, request = fetch, draw, onState = () => 
     try {
       if (typeof createImageBitmap !== "function") return startFallback(job);
       const response = await request(`${job.base || base}/api/browser/session/${encodeURIComponent(job.id)}/frames?quality=${job.quality}`, {
-        headers: { "X-Veyra-Proxy-Session": job.owner }, credentials: "omit", cache: "no-store", signal: pipe.signal
+        headers: { "X-Veyra-Proxy-Session": job.owner, ...(sessionSecret(job.owner) ? { "X-Veyra-Session-Secret": sessionSecret(job.owner) } : {}) }, credentials: "omit", cache: "no-store", signal: pipe.signal
       });
       reconnect = response.status === 409;
       if (!response.ok || !response.body || !response.headers.get("content-type")?.startsWith(FRAME_MEDIA_TYPE)) return;

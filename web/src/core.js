@@ -52,6 +52,23 @@ export const $ = id => document.getElementById(id);
 export const qs = (sel, root = document) => root.querySelector(sel);
 export const qsa = (sel, root = document) => [...root.querySelectorAll(sel)];
 export const rawFetch = window.fetch.bind(window);
+// A session id names a session; the secret is what authorizes it. The server
+// returns the secret only once, at creation, and every session route needs it.
+// sessionStorage keeps it for this tab (including reloads) without exposing it
+// to other tabs or to localStorage.
+const SESSION_SECRET_PREFIX = "veyra-session-secret:";
+export function rememberSessionSecret(sid, secret) {
+  try {
+    if (sid && secret) sessionStorage.setItem(SESSION_SECRET_PREFIX + String(sid), String(secret));
+  } catch {}
+}
+export function forgetSessionSecret(sid) {
+  try { if (sid) sessionStorage.removeItem(SESSION_SECRET_PREFIX + String(sid)); } catch {}
+}
+export function sessionSecretFor(sid) {
+  try { return (sid && sessionStorage.getItem(SESSION_SECRET_PREFIX + String(sid))) || ""; } catch { return ""; }
+}
+
 export const APP_BASE = (() => {
   const raw = String(window.VEYRA_BASE || new URL("./", document.baseURI).pathname || "").trim().replace(/\\+/g, "/");
   if (!raw || raw === "/") return "";
@@ -270,6 +287,10 @@ export async function api(path, options = {}) {
   const requestToken = auth.token;
   const apiBase = options.apiBase || (path.startsWith("/api/browser/") ? BROWSER_API : API);
   const isolatedBrowserLane = apiBase === BROWSER_API && BROWSER_API !== API;
+  const sessionId = (String(path).match(/^\/api\/session\/([A-Za-z0-9_-]{16,80})(?:[/?#]|$)/) || [])[1] ||
+    options.proxySessionId || options.json?.sessionId || options.json?.sid || "";
+  const sessionSecret = options.sessionSecret || sessionSecretFor(sessionId);
+  if (sessionSecret) headers.set("x-veyra-session-secret", String(sessionSecret));
   headers.set("X-Veyra-Request-ID", requestId);
   // A browser-session route needs both the browser id (in the path) and the
   // proxy session that owns that tab. The server refuses a request that only
@@ -281,14 +302,20 @@ export async function api(path, options = {}) {
   if (options.json !== undefined) { headers.set("content-type", "application/json"); body = JSON.stringify(options.json); }
   try {
     const privateTraffic = INCOGNITO || !auth.user || hooks.isEphemeralSession?.();
-    const requestPath = privateTraffic && path.startsWith("/api/search")
-      ? `${path}${path.includes("?") ? "&" : "?"}private=1` : path;
-    const response = await rawFetch(apiBase + requestPath, { method, headers, body, signal: controller.signal, credentials: "omit", ...(privateTraffic ? { cache: "no-store" } : {}) });
+    // Session routes move to the versioned contract when the secret is known.
+    // Other API calls stay on the legacy path, which also accepts the secret.
+    const upgraded = sessionSecret && apiBase === API
+      ? String(path).replace(/^\/api\/session\//, "/api/v2/session/")
+      : String(path);
+    const requestPath = privateTraffic && upgraded.startsWith("/api/search")
+      ? `${upgraded}${upgraded.includes("?") ? "&" : "?"}private=1` : upgraded;
+    const response = await rawFetch(apiBase + requestPath, { method, headers, body, signal: controller.signal, credentials: "omit", ...(options.keepalive ? { keepalive: true } : {}), ...(privateTraffic ? { cache: "no-store" } : {}) });
     apiLastSuccessAt = Date.now();
     const rid = response.headers.get("X-Veyra-Request-ID") || requestId;
     const text = await response.text();
     const ct = response.headers.get("content-type") || "";
     const data = text ? (/json/i.test(ct) ? safeJsonParse(text, null) : text) : null;
+    if (data && typeof data === "object" && data.sessionId && data.sessionSecret) rememberSessionSecret(data.sessionId, data.sessionSecret);
     if (!privateTraffic) { netLog.push({ time: Date.now(), method, path, status: response.status, ms: Math.round(performance.now() - start), requestId: rid }); if (netLog.length > 500) netLog.shift(); }
     if (!response.ok) {
       const err = new ApiError(data?.error || (typeof data === "string" ? data.slice(0, 300) : `HTTP ${response.status}`), response.status, data?.code || "HTTP_ERROR", rid, data);
