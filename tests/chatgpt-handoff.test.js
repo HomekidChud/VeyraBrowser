@@ -14,13 +14,15 @@ test("ChatGPT and supported OpenAI login hosts are recognized without suffix spo
   }
 });
 
-test("automatic ChatGPT mode prefers an enabled Browser Lane, including for guests", () => {
-  assert.equal(CHATGPT_LANE, "lane-when-available");
+test("automatic ChatGPT mode starts on Fast Proxy, including for guests", () => {
+  assert.equal(CHATGPT_LANE, "proxy-first");
   const hostNeeds = appSource.slice(appSource.indexOf("function hostNeedsRealBrowser"), appSource.indexOf("function isCheckThenProxyHost"));
   assert.doesNotMatch(hostNeeds, /isChatGPTFlowHost\(url\)\) return true/);
   const capability = appSource.slice(appSource.indexOf("async function capability(url)"), appSource.indexOf("function runtimeForTab"));
-  assert.match(capability, /isChatGPTFlowHost\(url\).*await serverChromiumAvailable\(\).*return "BROWSER_ENGINE"/s);
+  assert.match(capability, /if \(isChatGPTFlowHost\(url\)\) return "FAST_PROXY"/);
+  assert.doesNotMatch(capability, /isChatGPTFlowHost\(url\).*serverChromiumAvailable/s);
   assert.match(capability, /if \(settings\.runtime === "proxy"\) return "FAST_PROXY"/);
+  assert.match(capability, /if \(settings\.runtime === "browser" \|\| settings\.runtime === "combined"\).*return CHROMIUM_TRY_DISABLED \? "FAST_PROXY" : "BROWSER_ENGINE"/s);
   assert.ok(capability.indexOf("if (isChatGPTFlowHost(url)") < capability.indexOf("if (ephemeralSession())"));
 });
 
@@ -29,6 +31,12 @@ test("the warm pass is periodic and clamped to a sane floor", () => {
   assert.equal(chatGptWarmInterval(undefined), CHATGPT_WARM_DEFAULT_MS);
   assert.equal(chatGptWarmInterval(5000), CHATGPT_WARM_MIN_MS);
   assert.equal(chatGptWarmInterval(600000), 600000);
+});
+
+test("a healthy Fast Proxy tab does not trigger an eager cold Chromium warm-up", () => {
+  const schedule = appSource.slice(appSource.indexOf("function scheduleChatGptWarm"), appSource.indexOf("const warmSessions"));
+  assert.match(schedule, /const delay = chatGptWarmMs\(\)/);
+  assert.doesNotMatch(schedule, /firstPass|Math\.min\(8000/);
 });
 
 test("a warm pass never takes over a tab that is already on Chromium", () => {

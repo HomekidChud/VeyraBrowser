@@ -8,11 +8,10 @@ export function isChatGPTFlowHost(value) {
   return CHATGPT_HOST.test(host);
 }
 
-// Automatic mode prefers the independent Browser Lane when its Chromium is
-// enabled; explicit proxy mode or an unavailable lane still uses Fast Proxy.
-// A warm pass remains useful for proxy tabs and never takes over an active
-// streamed ChatGPT tab.
-export const CHATGPT_LANE = "lane-when-available";
+// Automatic mode starts on Fast Proxy and hands off to the Browser Lane only
+// when the proxy is challenged or fails to render a usable ChatGPT page.
+// A warm pass remains in the background and never takes over an active tab.
+export const CHATGPT_LANE = "proxy-first";
 export const CHATGPT_WARM_DEFAULT_MS = 10 * 60 * 1000;
 export const CHATGPT_WARM_MIN_MS = 60 * 1000;
 

@@ -1980,10 +1980,9 @@ async function capability(url) {
   if (settings.runtime === "crawler") return "FAST_PROXY";
 
   if (settings.runtime === "browser" || settings.runtime === "combined") return CHROMIUM_TRY_DISABLED ? "FAST_PROXY" : "BROWSER_ENGINE";
-  // ChatGPT's proxy response can be a Cloudflare challenge even when the
-  // primary capability probe misses it. Prefer the independent Browser Lane
-  // in automatic mode when its Chromium is enabled, including for guest users.
-  if (isChatGPTFlowHost(url) && !CHROMIUM_TRY_DISABLED && await serverChromiumAvailable()) return "BROWSER_ENGINE";
+  // Start ChatGPT on Fast Proxy in automatic mode. Existing challenge and
+  // blank-page signals hand off to Chromium only when the proxy is unusable.
+  if (isChatGPTFlowHost(url)) return "FAST_PROXY";
   if (ephemeralSession()) return "FAST_PROXY";
   const host = hostOf(url); const c = state.capabilityCache.get(host); if (c) return c;
   const session = state.session;
@@ -2910,11 +2909,9 @@ function chatGptWarmMs() {
 let chatGptWarmTimer = null;
 function scheduleChatGptWarm() {
   clearTimeout(chatGptWarmTimer);
-  // A tab that has never been warmed gets a short first pass so clearance is
-  // earned soon after landing; after that the full interval applies.
-  const firstPass = state.tabs.some(t => isChatGPTFlowHost(t.url)
-    && !t.chatGptWarmedAt && !t.browserSessionId && !t.chatGptWarmInFlight);
-  const delay = firstPass ? Math.min(8000, chatGptWarmMs()) : chatGptWarmMs();
+  // Keep a healthy Fast Proxy tab off the cold Chromium lane; warm only at the
+  // normal interval, while proxy failure signals can still escalate promptly.
+  const delay = chatGptWarmMs();
   chatGptWarmTimer = setTimeout(() => {
     chatGptWarmTimer = null;
     try {
