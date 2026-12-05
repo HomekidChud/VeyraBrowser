@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { accountDestination, GOOGLE_SIGN_IN, GOOGLE_SIGN_UP, GITHUB_SIGN_UP, withGitHubSignupBookmark } from "../web/src/account-navigation.js";
+import { accountDestination, GOOGLE_SIGN_IN, GOOGLE_SIGN_UP, GITHUB_SIGN_UP, isSignInUrl, withGitHubSignupBookmark } from "../web/src/account-navigation.js";
 import { directSiteUrl } from "../launcher-extension/lib/urls.js";
 
 assert.deepEqual(accountDestination("https://accounts.google.com/v3/signin/identifier?continue=secret&sid=abc"),
@@ -16,6 +16,17 @@ for (const url of [
   "https://accounts.google.com.invalid/signup", "https://github.com.evil.test/signup",
   "http://accounts.google.com/", "https://accounts.google.com:444/", "https://anyone@accounts.google.com/"
 ]) assert.equal(accountDestination(url), null, String(url));
+
+for (const url of [
+  "https://chatgpt.com/auth/login_with?connection=google-oauth2",
+  "https://auth.openai.com/", "https://appleid.apple.com/", "https://idp.example.org/",
+  "https://example.org/login", "https://example.org/account/signin",
+  "https://example.org/oauth2/authorize", "https://github.com/login", "http://example.org/sign-in"
+]) assert.equal(isSignInUrl(url), true, url);
+for (const url of [
+  "https://example.org/signup", "https://example.org/blog/login-guide", "https://example.org/signout",
+  "https://example.org/docs", "javascript:alert(1)", "https://name:secret@example.org/login"
+]) assert.equal(isSignInUrl(url), false, url);
 
 const existing = [{ id: "custom", url: "https://example.org/docs", title: "My docs" }];
 const seeded = withGitHubSignupBookmark(existing);

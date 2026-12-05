@@ -110,7 +110,7 @@ function sessionsSection() {
     ${toggle("sessionWarnings", "Warn before a session ends", "Shows a warning 30 and 10 seconds before the limit.")}
     ${toggle("autoRestartSession", "Start a new session automatically", "When a session ends, reopen its tabs in a fresh session. Incognito tabs aren’t restored.")}
     ${row("Sessions and tabs", "Every tab keeps its own session. Reloading a tab reuses that tab’s session, and a second tab starts its own instead of offering to take over a session that is already open elsewhere. A session is only offered for reopening when the tab that started it has gone and nothing else is using it.", `<span class="chip">Per tab</span>`)}
-    ${row("Sign-in method", "Compatible sites use this Fast Proxy session. Google and GitHub account pages offer a direct browser tab instead. No login session is copied back into Veyra.", `<span class="chip">Site dependent</span>`)}
+    ${row("Sign-in method", "Sign-in pages and forms open in secure Chromium. Veyra does not submit sign-in forms through Fast Proxy; if Chromium is unavailable, sign-in is blocked until the Browser Lane is available.", `<span class="chip">Chromium only</span>`)}
     ${toggle("clearHistoryOnSessionEnd", "Clear local history when a session ends", "Server session cookies are always deleted when the session closes.")}`);
 }
 function downloadsSection() {

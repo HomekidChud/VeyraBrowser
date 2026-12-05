@@ -8,7 +8,7 @@ import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./so
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
 import { initUI } from "./ui.js?v=8.48.2-challenge";
 import { maybeOfferRenew } from "./renew.js?v=8.36.0-workbench";
-import { accountDestination, GOOGLE_SIGN_IN, withGitHubSignupBookmark } from "./account-navigation.js?v=2";
+import { accountDestination, GOOGLE_SIGN_IN, isSignInUrl, withGitHubSignupBookmark } from "./account-navigation.js?v=3";
 import { readVpnAvailability } from "./vpn-availability.js?v=1";
 import { createChromiumCapabilityProbe } from "./chromium-capability.js?v=1";
 import { arrangeTabs, GROUP_COLOURS, validColour, paneLayout, paneRatio } from "./workspace.js?v=3";
@@ -2134,10 +2134,13 @@ function openCrawl(t, url, session, enabled = true) {
     return null;
   }).finally(() => { if (t.crawlToken === token) t.crawlToken = null; });
 }
-async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser = false, displayUrl = "", trackHistory = true, skipTikTokPlayer = false, useMediaProxy = false, allowAccount = false, googleAuth = false } = {}) {
+async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser = false, requireBrowser = false, displayUrl = "", trackHistory = true, skipTikTokPlayer = false, useMediaProxy = false, allowAccount = false, googleAuth = false } = {}) {
   t.needsInitialLoad = false;
   t.velocityState = ""; t.pendingNavigation = null; t.queuedCrawler = null; t.crawlToken = null;
   if (!allowAccount && interceptAccount(url, t.url)) return;
+  const secureSignin = !allowAccount && isSignInUrl(url);
+  forceBrowser = forceBrowser || secureSignin;
+  requireBrowser = requireBrowser || secureSignin;
   url = normalizeYouTubeUrl(url);
   url = normalizeTikTokNavigation(url);
   if (t.browserLaneSessionId && t.browserLaneHost && hostOf(url).split(".").slice(-2).join(".") !== t.browserLaneHost.split(".").slice(-2).join(".")) {
@@ -2376,6 +2379,12 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
       const result = await startBrowserSession(t, url);
       if (!current() || result?.stale) return;
       if (result?.ok === false) {
+        if (requireBrowser) {
+          const failure = new Error("Secure Chromium sign-in is unavailable. Veyra did not submit the sign-in form through Fast Proxy.");
+          failure.code = result.reason || "BROWSER_ENGINE_UNAVAILABLE";
+          failure.status = 503;
+          return renderError(t, "lane", failure, { offerDirect: false });
+        }
         // The lane refused the session, so the remote surface must not stay on
         // screen: clear it and let the fast-proxy page paint where it was.
         t.renderWinner = "";
@@ -2387,8 +2396,15 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
         return;
       }
     } catch (e) {
-      if (e.code === "SESSION_EXPIRED") return;
+      if (e.code === "SESSION_EXPIRED" && !requireBrowser) return;
       if (!current()) return;
+      if (requireBrowser) {
+        const failure = new Error("Secure Chromium sign-in is unavailable. Veyra did not submit the sign-in form through Fast Proxy.");
+        failure.code = e.code || "BROWSER_ENGINE_UNAVAILABLE";
+        failure.status = e.status || 503;
+        failure.requestId = e.requestId || "";
+        return renderError(t, "lane", failure, { offerDirect: false });
+      }
       if (strategy.forceBrowserHost) {
         addLog("warn", `Required Chromium path unavailable for ${hostOf(url)}: ${e.message}`);
         if (t.browserSessionId) stopBrowserSession(t).catch(() => {});
@@ -2478,7 +2494,7 @@ function relayCommand() {
   const secret = String(state.session?.relaySecret || "");
   return code && secret ? `. Veyra Relay fetches it from your connection instead — run "node veyra-relay.js --code ${code} --secret ${secret}" on your computer` : "";
 }
-function renderError(t, kind, error) {
+function renderError(t, kind, error, { offerDirect = true } = {}) {
   t.view = "page"; t.loading = false;
   if (t.browserSessionId) void stopBrowserSession(t);
   t.browserMode = "FAST_PROXY";
@@ -2511,7 +2527,7 @@ function renderError(t, kind, error) {
     message: record.message, hint: record.hint, code: record.code, requestId: record.requestId,
     report: t.errorReport
   }, t.url, {
-    offerDirect: !tiktokTarget(t.url), returnToTikTok: canReturnToTikTok(t), app: VERSION
+    offerDirect: offerDirect && !tiktokTarget(t.url), returnToTikTok: canReturnToTikTok(t), app: VERSION
   });
   // The error page is script-free, so its actions are wired from here. The
   // frame can be created, replaced or already loaded by the time this runs, so
@@ -4412,11 +4428,14 @@ function ackEmbedPing(e) {
 
 function chooseSignin(t, url) {
   if (interceptAccount(url, t.url)) return;
-  addLog("info", `Sign-in on ${hostOf(url)} loading through the fast proxy.`);
-  toast(`Signing in to ${hostOf(url)} inside Veyra`, {
-    ms: 4000, actions: activeTab() === t ? [launcherDownloadAction()] : []
-  });
-  void loadInTab(t, url, { loadFrame: true });
+  startChromiumSignin(t, url, hostOf(url));
+}
+
+function startChromiumSignin(t, targetUrl, provider = "site") {
+  if (!t || !targetUrl) return;
+  addLog("info", `Starting ${provider} sign-in in secure Chromium.`);
+  toast(`Opening ${provider} sign-in in secure Chromium…`, { kind: "info", ms: 3500 });
+  void loadInTab(t, targetUrl, { loadFrame: true, forceBrowser: true, requireBrowser: true, allowAccount: true, record: null });
 }
 
 function launcherDownloadAction() {
@@ -4470,50 +4489,27 @@ function startGoogleChromiumAuth(t, targetUrl, returnOrigin = "") {
   accountNotice?.dismiss?.();
   addLog("info", `Starting Google sign-in in Chromium for ${returnOrigin || "a Google account"}.`);
   toast("Google sign-in is opening in secure Chromium…", { kind: "info", ms: 3500 });
-  void loadInTab(t, targetUrl, { forceBrowser: true, loadFrame: true, allowAccount: true, googleAuth: true, record: null });
+  void loadInTab(t, targetUrl, { forceBrowser: true, requireBrowser: true, loadFrame: true, allowAccount: true, googleAuth: true, record: null });
 }
 
 export function showAccountOptions(url = GOOGLE_SIGN_IN, from = "") {
   const target = accountDestination(url); if (!target) return false;
-  if (target.provider === "GitHub") {
-    showAccountNotice(`github-account-${target.signup ? "signup" : "login"}`,
-      "GitHub verifies accounts on its own site. Start there in a regular browser tab.", {
-      title: target.signup ? "Create a GitHub account" : "Sign in to GitHub",
-      actions: [
-        { label: "Continue on GitHub", href: target.url, primary: true },
-        { label: "Add bookmark", onClick: () => directAccountBookmark(target) },
-        launcherDownloadAction()
-      ]
-    });
+  const owner = activeTab();
+  if (!owner) return true;
+  if (target.provider !== "Google") {
+    startChromiumSignin(owner, target.url, target.provider);
     return true;
   }
-  const options = document.createElement("ul"); options.className = "account-options";
-  const title = target.signup ? "Create a Google account" : "Sign in to Google";
   let original = "";
-  if (from && !accountDestination(from) && /\/(?:o\/oauth2|oauth)(?:\/|$)/i.test(new URL(url).pathname)) {
+  if (from && !accountDestination(from)) {
     try {
       const source = new URL(from);
-      if (source.protocol === "https:" && !source.username && !source.password && source.origin !== API_ORIGIN &&
+      const destination = new URL(url);
+      if (/\/(?:o\/oauth2|oauth)(?:\/|$)/i.test(destination.pathname) && source.protocol === "https:" && !source.username && !source.password && source.origin !== API_ORIGIN &&
         source.origin !== location.origin && !["google.com", "www.google.com"].includes(source.hostname)) original = source.origin;
     } catch {}
   }
-  const dismiss = showAccountNotice(`google-account-${target.signup ? "signup" : "login"}-${original || "direct"}`, original
-    ? `To sign in to ${hostOf(original)} with Google, Veyra opens the relying site in Chromium, validates the callback, then returns to Fast Proxy.`
-    : "Google sign-in runs in Chromium first, then Veyra validates the session before returning to Fast Proxy.", {
-    title, node: options
-  });
-  if (!options.isConnected) return true;
-  const owner = activeTab();
-  accountRow(options, { icon: "◇", title: "Continue securely in Chromium", description: "Use Veyra’s streamed Chromium session. Credentials stay inside that session; cookies are never exposed to the page.",
-    label: original ? `Sign in to ${hostOf(original)}` : target.signup ? "Create on Google" : "Continue on Google",
-    action: () => startGoogleChromiumAuth(owner, target.url, original), primary: true });
-  accountRow(options, { icon: "☆", title: "Bookmark Google", description: "Save the official page to open directly next time.",
-    label: "Add bookmark", action: () => { directAccountBookmark(target); dismiss?.(); } });
-  accountRow(options, { icon: "↓", title: "Veyra Browser extension", description: "Open the download and install guide for Chrome and Edge.",
-    ...launcherDownloadAction() });
-  accountRow(options, { icon: "◇", title: "Veyra VPN", description: "Set routing for Fast Proxy. Google verification stays direct.",
-    label: "VPN settings", action: () => { dismiss?.(); openInternal("vpn"); } });
-  if (!from || navigator.userActivation?.isActive) options.querySelector("a").focus({ preventScroll: true });
+  startGoogleChromiumAuth(owner, target.url, original);
   return true;
 }
 
@@ -4912,7 +4908,13 @@ function canonical(value) {
   return "";
 }
 function submitForm(t, msg) {
-  if (interceptAccount(canonical(msg.url), t.url)) return;
+  const action = canonical(msg.url);
+  if (!isRemote(t) && interceptAccount(action, t.url)) return;
+  if (!isRemote(t) && (isSignInUrl(action) || isSignInUrl(t.url))) {
+    addLog("info", `Opening ${hostOf(t.url)} sign-in in Chromium without submitting its Fast Proxy form.`);
+    startChromiumSignin(t, t.url, hostOf(t.url));
+    return;
+  }
   if (!state.session) return;
   const f = getOrCreateFrame(t); const form = document.createElement("form"); form.method = "POST"; form.action = proxyUrl(msg.url, "view", state.session.id, t.url); form.target = f.name; form.style.display = "none";
   for (const [n, v] of msg.entries || []) form.appendChild(Object.assign(document.createElement("input"), { type: "hidden", name: n, value: v }));

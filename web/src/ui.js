@@ -5,7 +5,7 @@ import {
 import { initExtensions } from "./extensions.js?v=8.48.0-ext-panel";
 import { initSettings } from "./settings.js?v=8.48.2-challenge";
 import { originalSiteUrl } from "./site-recovery.js?v=1";
-import { accountDestination } from "./account-navigation.js?v=2";
+import { accountDestination } from "./account-navigation.js?v=3";
 import { WORKSPACE_PRESETS, validColour, tabLayout, clampNumber } from "./workspace.js?v=3";
 import { DEVICE_APPEARANCE_KEYS } from "./studio-model.js?v=3";
 import { applyStudioVisuals, playStudioSound } from "./studio.js?v=5";
@@ -615,7 +615,7 @@ function openMainMenu() {
     menuItem("i-find", "Find in page", "find", () => B.openFind(), { disabled: !onPage || t?.browserMode === "BROWSER_ENGINE" }),
     "-",
     menuItem("i-vpn", "Veyra VPN", "vpn", () => B.openInternal("vpn"), { badge: B.state.vpn.connected ? "ON" : "" }),
-    menuItem("i-link", "Google sign-in options", "", () => B.showAccountOptions()),
+    menuItem("i-link", "Sign in with Google in Chromium", "", () => B.showAccountOptions()),
     menuItem("i-puzzle", "Extensions", "", () => B.openInternal("extensions")),
     menuItem("i-puzzle", "Extension actions", "", () => hooks.openExtensionActions?.()),
     menuItem("i-calc", "Open Calculator", "", () => B.openInternal("calculator")),
@@ -668,7 +668,7 @@ async function openSiteInfo() {
     <dl class="kv"><dt>Engine</dt><dd>${t.browserMode === "BROWSER_ENGINE" ? "Chromium (streamed)" : t.failoverReason ? `Fast proxy (limited — ${esc(t.failoverReason)})` : "Fast proxy"}</dd><dt>Session</dt><dd>${s ? `${esc(s.id.slice(0, 8))} · ${fmtClock(B.sessionRemaining())} left` : "none"}</dd><dt>VPN</dt><dd>${B.state.vpn.connected ? esc(B.state.vpn.profile?.name || "connected") : "off"}</dd><dt>Cookies</dt><dd id="popCookies">…</dd></dl>
     <div class="s-card" style="margin-top:12px"><div class="s-row" style="padding:10px 12px;min-height:0"><div class="s-label"><b>Block trackers</b><span>For this session</span></div><div class="s-ctl"><input type="checkbox" class="switch" id="popTrackers" ${settings.blockTrackers ? "checked" : ""}></div></div></div>
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn ghost sm" id="popClear">Clear cookies</button>${originalSiteUrl(t.url) ? `<button class="btn ghost sm" id="popDirect">Site options</button>` : ""}<button class="btn ghost sm" id="popCopy">Copy URL</button></div>
-    <p class="pop-sub" style="margin-top:10px">Sign in to sites inside Veyra when they support Fast Proxy. Google and GitHub account pages open directly for verification.</p>`, anchor, p => {
+    <p class="pop-sub" style="margin-top:10px">Sign-in pages open in secure Chromium. Veyra does not submit sign-in forms through Fast Proxy; if Chromium is unavailable, sign-in is blocked until the Browser Lane is available.</p>`, anchor, p => {
     p.querySelector("#popTrackers").onchange = async e => { settings.blockTrackers = e.target.checked; saveSettings(); try { await hooks.updateSessionPreferences?.(); hooks.applyExtensionsToTab?.(t); toast(e.target.checked ? "Trackers blocked. Reload to apply" : "Tracker blocking off", { action: () => B.reload(), actionLabel: "Reload" }); } catch (err) { e.target.checked = !e.target.checked; settings.blockTrackers = e.target.checked; saveSettings(); toast(`Couldn't change tracker blocking: ${err.message}`, { kind: "err" }); } };
     p.querySelector("#popClear").onclick = async () => { if (!s) return; try { const first = await api(`/api/session/${s.id}/cookies?domain=${encodeURIComponent(host.replace(/^www\./, ""))}`, { method: "DELETE" }); const second = host === host.replace(/^www\./, "") ? { deleted: 0 } : await api(`/api/session/${s.id}/cookies?domain=${encodeURIComponent(host)}`, { method: "DELETE" }); toast(`Cleared ${(first?.deleted || 0) + (second?.deleted || 0)} cookies`); closeFloating(); } catch (err) { toast(`Couldn't clear cookies: ${err.message}`, { kind: "err" }); } };
     p.querySelector("#popDirect")?.addEventListener("click", () => { closeFloating(); B.showSiteRecovery(t); });

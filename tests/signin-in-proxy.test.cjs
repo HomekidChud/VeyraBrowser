@@ -12,8 +12,25 @@ const path = require("node:path");
 
   assert.match(app, /chooseSignin\(t, target\)/, "veyra:signin must route through the sign-in loader");
   assert.match(app, /function chooseSignin\(t, url\)/, "the sign-in loader must be defined");
-  assert.match(app, /function chooseSignin\(t, url\) \{\s*if \(interceptAccount\(url, t.url\)\) return;/, "direct account routing must happen before a proxy request");
-  assert.match(app, /void loadInTab\(t, url, \{ loadFrame: true \}\)/, "sign-in must load the page in the tab through the fast proxy");
+  assert.match(app, /function chooseSignin\(t, url\) \{\s*if \(interceptAccount\(url, t\.url\)\) return;/, "direct account routing must happen before a proxy request");
+  assert.match(app, /startChromiumSignin\(t, url, hostOf\(url\)\)/, "generic sign-in must open in Chromium immediately");
+  assert.match(app, /forceBrowser = forceBrowser \|\| secureSignin/);
+  assert.match(app, /requireBrowser = requireBrowser \|\| secureSignin/);
+  assert.match(app, /if \(requireBrowser\)[\s\S]*?renderError\(t, "lane", failure, \{ offerDirect: false \}\)/,
+    "an unavailable Chromium lane must block sign-in rather than silently use Fast Proxy");
+
+  const formRoute = app.slice(app.indexOf("function submitForm"), app.indexOf("function pushKeybindings"));
+  assert.match(formRoute, /isSignInUrl\(action\) \|\| isSignInUrl\(t\.url\)/,
+    "sign-in forms must be recognized before posting their fields");
+  assert.ok(formRoute.indexOf("isSignInUrl(action)") < formRoute.indexOf("msg.entries"),
+    "sign-in form data must be discarded before Fast Proxy form submission");
+  assert.match(formRoute, /startChromiumSignin\(t, t\.url/);
+
+  const providerRoute = app.slice(app.indexOf("export function showAccountOptions"), app.indexOf("function interceptAccount"));
+  assert.match(providerRoute, /startChromiumSignin\(owner, target\.url, target\.provider\)/,
+    "GitHub and other direct provider routes must open in Chromium");
+  assert.match(providerRoute, /startGoogleChromiumAuth\(owner, target\.url, original\)/,
+    "Google OAuth must open in Chromium immediately");
 
   assert.ok(!app.includes("handleSigninHandoff"), "the sign-in handoff handler must be removed");
   assert.ok(!app.includes("handoffPolls"), "the cookie-jar watcher must be removed");
@@ -27,8 +44,9 @@ const path = require("node:path");
   assert.ok(!app.includes("/api/handoff/cookies"), "the app must never call the cookie import endpoint");
   assert.ok(!app.includes("/api/handoff/login"), "the app must never call the handoff login endpoint");
 
-  assert.match(ui, /Google and GitHub account pages open directly for verification/, "the site-info popover must explain direct account routing");
-  assert.match(ui, /Google sign-in options/, "the browser menu exposes the new account choices");
+  assert.match(ui, /Sign-in pages open in secure Chromium/, "the site-info popover must explain secure sign-in routing");
+  assert.match(ui, /Sign in with Google in Chromium/, "the browser menu exposes immediate Chromium sign-in");
+  assert.match(settings, /Sign-in pages and forms open in secure Chromium/, "settings must explain the Chromium-only sign-in policy");
 
-  console.log("VeyraBrowser in-proxy sign-in wiring checks passed");
+  console.log("VeyraBrowser secure Chromium sign-in routing checks passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });
