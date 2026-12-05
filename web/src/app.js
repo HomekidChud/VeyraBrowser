@@ -2888,8 +2888,17 @@ function releaseWarmSessions(apiBase) {
   }
   warmSessions.clear();
 }
-addEventListener("pagehide", () => releaseWarmSessions(BROWSER_API));
-addEventListener("beforeunload", () => releaseWarmSessions(BROWSER_API));
+function releaseBrowserSessionsOnUnload() {
+  releaseWarmSessions(BROWSER_API);
+  for (const t of state.tabs || []) {
+    const id = t.browserSessionId;
+    if (!id) continue;
+    const base = t.browserLaneSessionId ? BROWSER_API : API;
+    try { fetch(`${base}/api/browser/session/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true, credentials: "omit" }).catch(() => {}); } catch {}
+  }
+}
+addEventListener("pagehide", releaseBrowserSessionsOnUnload);
+addEventListener("beforeunload", releaseBrowserSessionsOnUnload);
 
 async function warmChatGptLane(t, { force = false } = {}) {
   if (!t || document.hidden || !isChatGPTFlowHost(t.url)) return false;
