@@ -109,6 +109,7 @@ function sessionsSection() {
     ${row("Current session", s ? `ID ${esc(s.id.slice(0, 8))}… · started ${new Date(s.startedAt).toLocaleTimeString()}` : "No active session. One starts when you open a page.", `<span class="chip" id="setSessLeft">${s ? Number.isFinite(left) ? fmtClock(left) + " left" : "No time limit" : "Idle"}</span>${s ? `<button class="btn danger" data-act="endSession">End session now</button>` : ""}`)}
     ${toggle("sessionWarnings", "Warn before a session ends", "Shows a warning 30 and 10 seconds before the limit.")}
     ${toggle("autoRestartSession", "Start a new session automatically", "When a session ends, reopen its tabs in a fresh session. Incognito tabs aren’t restored.")}
+    ${row("Sessions and tabs", "Every tab keeps its own session. Reloading a tab reuses that tab’s session, and a second tab starts its own instead of offering to take over a session that is already open elsewhere. A session is only offered for reopening when the tab that started it has gone and nothing else is using it.", `<span class="chip">Per tab</span>`)}
     ${row("Sign-in method", "Compatible sites use this Fast Proxy session. Google and GitHub account pages offer a direct browser tab instead. No login session is copied back into Veyra.", `<span class="chip">Site dependent</span>`)}
     ${toggle("clearHistoryOnSessionEnd", "Clear local history when a session ends", "Server session cookies are always deleted when the session closes.")}`);
 }
