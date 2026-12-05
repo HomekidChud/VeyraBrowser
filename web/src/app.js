@@ -60,6 +60,7 @@ import { isXnxxVideoPage } from "./video-routing.js?v=1";
 import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
 import { keepProxyWithRelay } from "./relay-escalation.js?v=1";
 import { readRelayPairing } from "./relay-pairing.js?v=1";
+import { siteHostKey, shouldLoadDirectly, rememberDirectSite, challengeDirectEligible } from "./direct-site.js?v=1";
 
 const oldBookmarks = load("veyra-bookmarks", []);
 export const state = {
@@ -379,7 +380,7 @@ function renderSplitScreen() {
 function makeTab(extra = {}) {
   return {
     id: "t" + (++state.seq), title: "New tab", favicon: "", url: "", view: "newtab", section: "", history: [], histIndex: -1,
-    jobId: null, done: true, poll: null, loading: false, browserMode: "FAST_PROXY", browserSessionId: "", browserPoll: null, browserStatus: "", requiresBrowser: false, combinedGraceTimer: null, loadStrategy: "auto", renderWinner: "", loadGuard: null, crawlerStartTimer: null, sessionId: "", compatFallbackTried: new Set(), challengeTried: new Set(), challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false,
+    jobId: null, done: true, poll: null, loading: false, browserMode: "FAST_PROXY", browserSessionId: "", browserPoll: null, browserStatus: "", requiresBrowser: false, combinedGraceTimer: null, loadStrategy: "auto", renderWinner: "", loadGuard: null, crawlerStartTimer: null, sessionId: "", compatFallbackTried: new Set(), challengeTried: new Set(), directSite: false, challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false,
     resources: [], links: [], selectedResource: -1, console: [], network: [], zoom: settings.zoomDefault || 1, pinned: false,
     searchQuery: "", searchData: null, searchCorrection: null, calcExpression: "", sourceTabId: null, remoteLogIds: new Set(), openedAt: Date.now(), ...extra
   };
@@ -997,7 +998,7 @@ export function updateIdentity() {
   $("starBtn").classList.toggle("on", !!bm); $("starBtn").disabled = !(t.view === "page" && t.url);
   $("zoomChip").classList.toggle("hidden", !(t.view === "page" && t.zoom !== 1)); $("zoomChip").textContent = Math.round(t.zoom * 100) + "%";
   const directPlayer = t.localPage === "youtube" || (t.localPage === "tiktok" && tiktokTarget(t.url)?.player);
-  const statusText = t.view === "page" ? (t.loading ? `Loading ${hostOf(t.url)}…` : t.url ? `${directPlayer ? "Direct player" : t.localPage ? "Direct launch" : t.browserMode === "BROWSER_ENGINE" ? "Chromium" : t.failoverReason ? "Fast mode (limited)" : "Fast proxy"} · ${hostOf(t.url)}` : "Ready") : INTERNAL[t.view]?.title || "Ready";
+  const statusText = t.view === "page" ? (t.loading ? `Loading ${hostOf(t.url)}…` : t.url ? `${directPlayer ? "Direct player" : t.localPage ? "Direct launch" : t.directSite ? "Direct" : t.browserMode === "BROWSER_ENGINE" ? "Chromium" : t.failoverReason ? "Fast mode (limited)" : "Fast proxy"} · ${hostOf(t.url)}` : "Ready") : INTERNAL[t.view]?.title || "Ready";
   $("statusLeft").textContent = t.errorCode ? `${t.errorCode} · ${statusText}` : statusText;
   $("statusLeft").dataset.copy = t.errorCode ? t.errorReport || "" : "";
   $("statusLeft").title = t.errorCode ? "Click to copy error details" : "";
@@ -1152,6 +1153,30 @@ export function setLoading(on, pct = 0, message = "Loading…") {
 }
 let tabsRaf = 0; function renderTabsSoon() { if (tabsRaf) return; tabsRaf = requestAnimationFrame(() => { tabsRaf = 0; renderTabs(); }); }
 
+// Load a tab straight from the site instead of through the proxy. Only used
+// while a relay is connected: the relay already sends this traffic from the
+// visitor's own machine, so the direct load is the same network path without
+// the proxy's security-check problem.
+function loadDirectSite(t, url, { reason = "challenge" } = {}) {
+  const f = getOrCreateFrame(t);
+  t.directSite = true;
+  t.browserMode = "DIRECT";
+  t.errorCode = ""; t.errorReport = "";
+  t.loading = true;
+  const key = siteHostKey(url);
+  if (key) {
+    const sites = rememberDirectSite(settings.directSites, key);
+    if (sites.join("|") !== (settings.directSites || []).join("|")) { settings.directSites = sites; saveSettings(); }
+  }
+  f.removeAttribute("srcdoc");
+  f.removeAttribute("data-site-error");
+  f.setAttribute("referrerpolicy", "no-referrer-when-downgrade");
+  f.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad; pointer-lock");
+  addLog("info", `${hostOf(url)} loads directly${reason === "challenge" ? " because the proxy met a security check" : ""}; the relay means this is your own connection.`);
+  setFrameSrc(f, url, t);
+  if (activeTab() === t) showFrameForTab(t);
+  renderTabsSoon();
+}
 function getOrCreateFrame(t) {
   let f = frameFor(t); if (f) return f;
   f = document.createElement("iframe"); f.id = "frame-" + t.id; f.name = "veyraFrame_" + t.id; f.className = "tab-frame"; f.title = "Page content";
@@ -1252,6 +1277,15 @@ function onFrameLoad(t) {
     return;
   }
   if (!state.tabs.includes(t) || t.view !== "page" || t.localPage) return;
+  if (t.directSite) {
+    // A direct frame is the site itself, so there is no proxy document to
+    // inspect, no escape probe and no slow-proxy notice to raise.
+    clearTimeout(t.proxySlowTimer);
+    t.loading = false; t.done = true;
+    if (activeTab() === t) setLoading(false);
+    renderTabsSoon();
+    return;
+  }
   if (frameFor(t)?.hasAttribute("data-site-error")) return;
   if (frameFor(t)?.src && frameFor(t).src !== "about:blank") {
     clearTimeout(t.proxySlowTimer);
@@ -2232,6 +2266,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   t.youtubeProxyUrl = useMediaProxy ? url : "";
   if (previousUrl !== url) t.escapeRecoveries = 0;
   if (t.localPage || frameFor(t)?.hasAttribute("data-site-error")) frameFor(t)?.remove();
+  if (t.directSite) { t.directSite = false; frameFor(t)?.remove(); }
   clearTimeout(t.proxySlowTimer);
   t.sourceDisplayAliases ||= new Map();
   const suppliedDisplayUrl = isYouTubeUrl(url) ? "" : validateSourceDisplayUrl(displayUrl, url, API_ORIGIN);
@@ -2254,6 +2289,17 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
     tiktokAllowed &&= directVerified && directTikTokAllowed();
     youtubeAllowed &&= directVerified && inlineYouTubeAllowed();
     if (!current()) return;
+  }
+  if (loadFrame && !forceBrowser && !isRemote(t) && settings.directOnChallenge !== false) {
+    const host = siteHostKey(url);
+    if (host && await relayConnectedForSession().catch(() => false)) {
+      if (!current()) return;
+      if (shouldLoadDirectly({ url, sites: settings.directSites, relayConnected: true })) {
+        Object.assign(t, { loading: true, done: true, renderWinner: "direct", localPage: "" });
+        loadDirectSite(t, url, { reason: "remembered" });
+        return;
+      }
+    }
   }
   const direct = loadFrame && !forceBrowser && localPageKind(url, youtubeAllowed, tiktokPanel);
   if (direct) {
@@ -4821,6 +4867,12 @@ async function handleMessage(e) {
         && !interceptAccount(u, t.url) && !isRemote(t)) {
       if (keepProxyWithRelay({ relayConnected: await relayConnectedForSession(), reason: "security-challenge" })) {
         addLog("info", `${hostOf(u)} wants a security check; the relay carries it, so Chromium is not started.`);
+        // The proxy cannot solve a check, but the visitor's own browser can.
+        // With a relay connected a direct load uses the same connection.
+        if (challengeDirectEligible({ kind: state.challengeNotice.kind, relayConnected: true, enabled: settings.directOnChallenge !== false })) {
+          dismissChallengeNotice(t.id);
+          loadDirectSite(t, u, { reason: "challenge" });
+        }
         return;
       }
       t.challengeTried ||= new Set();
