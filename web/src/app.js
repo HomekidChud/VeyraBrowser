@@ -1336,7 +1336,11 @@ async function routeBrowserRequired(t, url, key, reason) {
   // Only Cloudflare challenges and must-have-Chromium hosts may leave the fast proxy;
   // blank-shell/hydration/service-worker heuristics must never flip video sites.
   const securityReason = /^security-(check|challenge)$/.test(String(reason || ""));
-  if (!securityReason && !explicitBrowser && !hostNeedsRealBrowser(url)) {
+  // ChatGPT runs on the fast proxy first. When that proxy page comes back blank
+  // (a datacenter IP Cloudflare will not serve), the tab escalates to the
+  // Chromium lane instead of leaving the user on a dead page.
+  const chatGptBlank = reason === "empty-spa-shell" && isChatGPTFlowHost(url);
+  if (!securityReason && !explicitBrowser && !hostNeedsRealBrowser(url) && !chatGptBlank) {
     addLog("debug", `${hostOf(url)} requested a browser feature (${reason || "browser-required"}); staying on FAST_PROXY.`);
     offerRecovery();
     return;
