@@ -53,22 +53,18 @@ self.addEventListener("fetch", event => {
       });
       return cached || network;
     }
-    // Navigations: paint the cached document immediately, then refresh it in
-    // the background. The shell is the same HTML for every visit, so waiting
-    // on the network only delays the first frame.
-    const cachedPage = await cache.match(request, { ignoreSearch: true });
-    if (cachedPage) {
-      event.waitUntil(fetch(request).then(response => {
-        if (response.ok && /text\/html/i.test(response.headers.get("content-type") || "")) return cache.put(request, response.clone());
-      }).catch(() => {}));
-      return cachedPage;
-    }
+    // Navigations: the network decides, the cache is only an offline fallback.
+    // Serving the cached document first looked faster, but the document names
+    // the exact script tokens to load, so a cached copy kept pinning the build
+    // from before the deploy: the fix shipped and every returning visitor still
+    // ran the old bundle. A fresh document is the only way a deploy takes
+    // effect on the next load.
     try {
       const response = await fetch(request);
       if (response.ok && /text\/html/i.test(response.headers.get("content-type") || "")) cache.put(request, response.clone()).catch(() => {});
       return response;
     } catch {
-      return (await cache.match("./index.html")) || Response.error();
+      return (await cache.match(request, { ignoreSearch: true })) || (await cache.match("./index.html")) || Response.error();
     }
   })());
 });

@@ -16,7 +16,7 @@ test("the service worker never serves code from the cache while the network answ
   // returning visitor kept running the previous build: the shell ?v= token is
   // hand-edited, so a missed bump pinned old scripts indefinitely.
   const codeBranch = sw.slice(sw.indexOf("const isCode"), sw.indexOf("const network = fetch(request)"));
-  assert.ok(codeBranch.includes("const isCode = /^(?:src|styles)"), "code paths are identified explicitly");
+  assert.ok(codeBranch.includes("const isCode = /^(?:src|styles|dist)"), "code paths are identified explicitly");
   assert.match(codeBranch, /await fetch\(request\)/);
   assert.match(codeBranch, /if \(fresh && fresh\.ok\) cache\.put/);
   assert.match(codeBranch, /catch \{\s*return cached \|\| Response\.error\(\);/);
@@ -24,16 +24,26 @@ test("the service worker never serves code from the cache while the network answ
 });
 
 test("every shell entry point agrees on one version token", () => {
-  const shellVersion = token(sw, /const CACHE = "veyra-browser-shell-v([^"]+)"/);
-  assert.ok(shellVersion, "sw.js declares a shell cache version");
-  assert.match(sw, new RegExp(`veyra-browser-shell-v${shellVersion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
-  assert.ok(sw.includes(`./src/bootstrap.js?v=${shellVersion}`), "sw.js precaches the same bootstrap build");
+  const cacheName = token(sw, /const CACHE = "veyra-browser-shell-([^"]+)"/);
+  assert.ok(cacheName, "sw.js declares a shell cache version");
+  const bootstrapVersion = token(sw, /src\/bootstrap\.js\?v=([^"]+)"/);
+  const appVersion = token(sw, /dist\/app\.js\?v=([^"]+)"/);
+  assert.ok(bootstrapVersion && appVersion, "sw.js precaches the shell build");
+  assert.equal(token(index, /src\/bootstrap\.js\?v=([^"]+)"/), bootstrapVersion);
+  assert.equal(token(browse, /src\/bootstrap\.js\?v=([^"]+)"/), bootstrapVersion);
+  assert.equal(token(index, /dist\/app\.js\?v=([^"]+)"/), appVersion);
+  assert.equal(token(browse, /dist\/app\.js\?v=([^"]+)"/), appVersion);
+  const loaded = [...bootstrap.matchAll(/dist\/app\.js\?v=([^`"]+)`/g)].map((m) => m[1]);
+  assert.ok(loaded.length >= 1);
+  for (const version of loaded) assert.equal(version, appVersion, "bootstrap loads the build the shell precaches");
+});
 
-  const indexVersion = token(index, /src\/bootstrap\.js\?v=([^"]+)"/);
-  const browseVersion = token(browse, /src\/bootstrap\.js\?v=([^"]+)"/);
-  const appVersions = [...bootstrap.matchAll(/src\/app\.js\?v=([^`"]+)`/g)].map((m) => m[1]);
-  assert.equal(indexVersion, shellVersion);
-  assert.equal(browseVersion, shellVersion);
-  assert.ok(appVersions.length >= 1);
-  for (const version of appVersions) assert.equal(version, shellVersion, "bootstrap loads the same build it was served as");
+test("a navigation always revalidates the document before using the cache", () => {
+  // Cache-first documents pinned the previous build: the HTML names the script
+  // tokens, so a cached page kept loading the old bundle after a deploy.
+  const navigationBranch = sw.slice(sw.indexOf("// Navigations:"));
+  assert.match(navigationBranch, /const response = await fetch\(request\)/);
+  assert.match(navigationBranch, /catch \{\s*return \(await cache\.match\(request, \{ ignoreSearch: true \}\)\)/);
+  assert.doesNotMatch(navigationBranch, /const cachedPage = await cache\.match/);
+  assert.doesNotMatch(navigationBranch, /return cachedPage;/);
 });
