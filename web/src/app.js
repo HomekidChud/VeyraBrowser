@@ -2374,7 +2374,10 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
       const result = await startBrowserSession(t, url);
       if (!current() || result?.stale) return;
       if (result?.ok === false) {
-
+        // The lane refused the session, so the remote surface must not stay on
+        // screen: clear it and let the fast-proxy page paint where it was.
+        t.renderWinner = "";
+        showProxyFallback(t, "Chromium is unavailable; showing the fast-proxy page.");
         addLog("info", `Chromium failover for ${hostOf(url)}: ${result.reason}. Using fast proxy.`);
       } else {
         t.renderWinner = "browser";
@@ -2583,10 +2586,8 @@ async function recoverExpiredBrowserLaneSession(t, expectedId) {
       const result = await openBrowserSession(t, url, { background: true }, current);
       if (!result?.ok || !current() || !t.browserSessionId) {
         if (current()) {
-          const error = $("remoteError"), text = $("remoteErrorText"), loading = $("remoteLoading");
-          if (text) text.textContent = "The Chromium lane session expired and could not be restarted. Renew or restart the Veyra session, then reload this page.";
-          if (error) error.style.display = "grid";
-          if (loading) loading.style.display = "none";
+          addLog("info", `Chromium lane recovery failed for ${hostOf(url)}; showing the fast-proxy page.`);
+          showProxyFallback(t, "Chromium is unavailable; showing the fast-proxy page. Retry from the toolbar if you need it.");
         }
         return false;
       }
@@ -2595,10 +2596,8 @@ async function recoverExpiredBrowserLaneSession(t, expectedId) {
     } catch (error) {
       addLog("warn", `Chromium lane session recovery failed: ${error.message}`);
       if (current()) {
-        const panel = $("remoteError"), text = $("remoteErrorText"), loading = $("remoteLoading");
-        if (text) text.textContent = "The Chromium lane session expired and could not be restarted. Renew or restart the Veyra session, then reload this page.";
-        if (panel) panel.style.display = "grid";
-        if (loading) loading.style.display = "none";
+        addLog("warn", `Chromium lane session recovery failed: ${error.message}; showing the fast-proxy page.`);
+        showProxyFallback(t, "Chromium is unavailable; showing the fast-proxy page. Retry from the toolbar if you need it.");
       }
       return false;
     }
@@ -4880,6 +4879,19 @@ async function handleMessage(e) {
     if (activeTab() === t) { updateAddress(); updateIdentity(); syncRoute({ replace: true }); }
     renderTabsSoon();
   }
+}
+function showProxyFallback(t, message) {
+  // The Chromium lane said no: drop the remote surface and show the proxied
+  // page that is already loaded underneath, instead of a dead "unavailable"
+  // panel over whatever the frame happens to be showing.
+  if (!t) return;
+  t.browserMode = "FAST_PROXY"; t.browserSessionId = ""; t.browserStatus = "FAST_PROXY";
+  const er = $("remoteError"), ld = $("remoteLoading");
+  if (er) er.style.display = "none";
+  if (ld) ld.style.display = "none";
+  clearRemoteSurface();
+  if (activeTab() === t) showFrameForTab(t);
+  if (message) toast(message, { kind: "warn", ms: 6500 });
 }
 function escalateBrowserRequired(t, u, key, reason) {
   t.compatFallbackTried.add(key);
