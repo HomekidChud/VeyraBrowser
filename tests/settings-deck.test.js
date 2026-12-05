@@ -29,7 +29,7 @@ assert.match(page, /x=1&amp;y=2/);
 assert.match(page, /target="_blank" rel="noopener noreferrer"/);
 assert.doesNotMatch(page, /<iframe|<script/i);
 
-assert.equal(new Set(GUIDES.map(guide => guide.id)).size, 3);
+assert.equal(new Set(GUIDES.map(guide => guide.id)).size, GUIDES.length);
 const guideBytes = GUIDES.reduce((size, guide) => {
   const path = new URL(`../web/assets/guides/${guide.id}`, import.meta.url);
   const video = readFileSync(new URL(`${path.href}.mp4`));
