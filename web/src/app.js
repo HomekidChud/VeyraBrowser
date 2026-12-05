@@ -5201,6 +5201,16 @@ async function boot() {
       if (bootMessage) bootMessage.textContent = "Restoring your session…";
     }
     if (!/^\/admin(?:\/|$)/.test(currentRoute())) await revisitSavedSession();
+    // A pairing link is a request to browse through that relay now. Adopt it
+    // whether the session was resumed or only exists after this boot: pairing
+    // used to run inside startNewSession alone, so a resumed session kept its
+    // own relay code and the link appeared to do nothing.
+    if (relayPairingPending) {
+      try {
+        if (state.session) await adoptRelayPairing();
+        else await ensureSession();
+      } catch (e) { addLog("warn", `Pairing link could not be applied: ${e.message}`); }
+    }
     restoreTabState();
     renderTabs(); tickSession();
     applyRoute({ startup: true });
