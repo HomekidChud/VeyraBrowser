@@ -45,7 +45,7 @@ export const API_ORIGIN = (() => { try { return new URL(API).origin; } catch { r
 // Lane-hosted tabs load their proxy documents from BROWSER_API, so their
 // postMessage traffic carries the lane origin rather than API_ORIGIN.
 export const BROWSER_API_ORIGIN = (() => { try { return new URL(BROWSER_API).origin; } catch { return ""; } })();
-export const VERSION = "8.38.2";
+export const VERSION = "8.38.3";
 
 export const CHROMIUM_TRY_DISABLED = false;
 export const $ = id => document.getElementById(id);

@@ -1175,7 +1175,16 @@ function probeFrameForEscape(t) {
         if ((t.lastRuntimeAckAt || 0) > loadedAt) return;
         t.escapeRecoveries = (t.escapeRecoveries || 0) + 1;
         if (t.escapeRecoveries > 3) {
-          if (t.escapeRecoveries === 4 && activeTab() === t) showSiteRecovery(t, "This page isn’t responding inside Veyra.");
+          if (t.escapeRecoveries === 4 && activeTab() === t) {
+            // ChatGPT's proxy copy can load yet never answer the in-page probe
+            // (Cloudflare strips or rewrites the runtime). Fast proxy has had its
+            // chance here, so hand the tab to the Chromium lane.
+            if (isChatGPTFlowHost(t.url)) {
+              void routeBrowserRequired(t, t.url, `${t.url}|runtime-silent`, "chatgpt-runtime-silent");
+            } else {
+              showSiteRecovery(t, "This page isn’t responding inside Veyra.");
+            }
+          }
           return;
         }
         addLog("info", `${hostOf(t.url)} navigated out of the proxy; bringing it back inside Veyra.`);
@@ -1339,7 +1348,8 @@ async function routeBrowserRequired(t, url, key, reason) {
   // ChatGPT runs on the fast proxy first. When that proxy page comes back blank
   // (a datacenter IP Cloudflare will not serve), the tab escalates to the
   // Chromium lane instead of leaving the user on a dead page.
-  const chatGptBlank = reason === "empty-spa-shell" && isChatGPTFlowHost(url);
+  const chatGptBlank = isChatGPTFlowHost(url)
+    && (reason === "empty-spa-shell" || reason === "chatgpt-runtime-silent");
   if (!securityReason && !explicitBrowser && !hostNeedsRealBrowser(url) && !chatGptBlank) {
     addLog("debug", `${hostOf(url)} requested a browser feature (${reason || "browser-required"}); staying on FAST_PROXY.`);
     offerRecovery();
