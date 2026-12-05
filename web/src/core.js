@@ -150,7 +150,7 @@ export const DEFAULT_SETTINGS = {
   consoleVerbosity: "debug", devRefreshMs: 1500, crawlerGlobalConcurrency: 24, crawlerHostConcurrency: 6,
   devtoolsDock: "bottom", devtoolsSize: 0.42, preserveLog: false, captureBodies: true,
   extensionDeveloperMode: false, shortcuts: {}, adminToken: "", vpnAutoProfile: "", ntpTiles: null,
-  challengeHandoff: true, searchSource: "web", incognitoShortcutHint: true,
+  challengeHandoff: true, directOnChallenge: true, directSites: [], searchSource: "web", incognitoShortcutHint: true,
   signinMode: "ask",
 
   neuralCrawlerEnabled: true, neuralCrawlerPrewarm: true, neuralCrawlerQueryExpansion: true,
