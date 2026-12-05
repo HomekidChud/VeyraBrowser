@@ -1,4 +1,4 @@
-import { api, API_ORIGIN, uid } from "./core.js?v=8.52.3-browser-session-proof";
+import { api, API_ORIGIN, uid } from "./core.js?v=8.52.4-relay-guide";
 
 const pending = new Map();
 const listeners = new Set();

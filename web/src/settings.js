@@ -1,11 +1,11 @@
-import { $, qsa, esc, api, rawFetch, API, APP_BASE, VERSION, hooks, settings, save, saveSettings, resetSettings, SEARCH_ENGINES, auth, setAuth, isAdmin, isMac, toast, confirmDialog, promptDialog, fmtClock, fmtBytes, copyText, debounce, getNeuralStats, CHROMIUM_TRY_DISABLED } from "./core.js?v=8.52.3-browser-session-proof";
+import { $, qsa, esc, api, rawFetch, API, APP_BASE, VERSION, hooks, settings, save, saveSettings, resetSettings, SEARCH_ENGINES, auth, setAuth, isAdmin, isMac, toast, confirmDialog, promptDialog, fmtClock, fmtBytes, copyText, debounce, getNeuralStats, CHROMIUM_TRY_DISABLED } from "./core.js?v=8.52.4-relay-guide";
 import { openAuth, signOut, pushSync, COMMANDS, cmd, keysFor, prettyCombo, comboFromEvent } from "./ui.js?v=8.48.2-challenge";
 import { changeStudioAppearance, studioMarkup, wireStudio } from "./studio.js?v=5";
 import { performanceMarkup } from "./velocity.js?v=2";
 import { STREAM_PRESETS, streamPreset, measureVeyraConnection } from "./remote-frames.js?v=1";
 import { settingsPins, settingSearchTerms, settingTextMatches } from "./settings-model.js?v=1";
 import { BINDING_KEY_GROUPS, assignableBinding, buildShortcutBinding, shortcutClashes, storeShortcutKeys } from "./shortcuts-model.js?v=2";
-import { GUIDES } from "./settings-guides.js?v=1";
+import { GUIDES } from "./settings-guides.js?v=2";
 import { SEARCH_PRIVACY, searchPrivacy } from "./search-privacy.js?v=1";
 import { normalizeApiUrl } from "./api-endpoints.js?v=8.48.2-challenge";
 
@@ -147,7 +147,7 @@ function shortcutsSection() {
     </section>`;
 }
 function guidesSection() {
-  return `<section class="s-section" id="s-guides" data-section="guides"><h2>Video guides</h2><p class="muted">Three short, silent motion-graphics tutorials. Videos load only when you choose one.</p><div class="guide-list">${GUIDES.map((g, i) => `<article class="guide-card s-row" data-label="${esc(`${g.title} ${g.description}`)}"><div class="guide-meta"><span>Guide ${String(i + 1).padStart(2, "0")}</span><span>${g.time}</span></div><h3>${esc(g.title)}</h3><p>${esc(g.description)}</p><div class="guide-actions"><button type="button" class="btn" data-guide="${g.id}" aria-label="Watch ${esc(g.title)}">Watch video</button><button type="button" class="linkish" data-snav="${g.section}">${esc(g.link)}</button></div><details><summary>Read the steps</summary><ol>${g.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol></details></article>`).join("")}</div></section>`;
+  return `<section class="s-section" id="s-guides" data-section="guides"><h2>Video guides</h2><p class="muted">Short, silent motion-graphics tutorials. Videos load only when you choose one.</p><div class="guide-list">${GUIDES.map((g, i) => `<article class="guide-card s-row" data-label="${esc(`${g.title} ${g.description}`)}"><div class="guide-meta"><span>Guide ${String(i + 1).padStart(2, "0")}</span><span>${g.time}</span></div><h3>${esc(g.title)}</h3><p>${esc(g.description)}</p><div class="guide-actions"><button type="button" class="btn" data-guide="${g.id}" aria-label="Watch ${esc(g.title)}">Watch video</button><button type="button" class="linkish" data-snav="${g.section}">${esc(g.link)}</button></div><details><summary>Read the steps</summary><ol>${g.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol></details></article>`).join("")}</div></section>`;
 }
 function extensionsSection() {
   return section("extensions", "Extensions", "", `
