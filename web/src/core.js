@@ -151,7 +151,7 @@ export const DEFAULT_SETTINGS = {
   devtoolsDock: "bottom", devtoolsSize: 0.42, preserveLog: false, captureBodies: true,
   extensionDeveloperMode: false, shortcuts: {}, adminToken: "", vpnAutoProfile: "", ntpTiles: null,
   challengeHandoff: true, directOnChallenge: true, directSites: [], searchSource: "web", incognitoShortcutHint: true,
-  signinMode: "ask",
+  signinMode: "ask", signinLane: "relay",
 
   neuralCrawlerEnabled: true, neuralCrawlerPrewarm: true, neuralCrawlerQueryExpansion: true,
   neuralCrawlerParallelSearch: true, neuralCrawlerBlockTrackers: true, neuralCrawlerProgressiveRender: true,
