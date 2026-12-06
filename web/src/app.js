@@ -1406,6 +1406,18 @@ async function relayConnectedForSession({ takeOver = true } = {}) {
 // be escalated to the hosted Chromium lane or to a direct load: Veyra's own
 // address and a second engine would undo the reason the relay exists. This is
 // synchronous so lane decisions that run per navigation can consult it.
+// Refresh the relay answer without letting a page wait for it. A fresh cache
+// entry returns at once; a stale one is awaited only up to `maxWaitMs` and then
+// left to finish in the background, so a slow /api/relay/status never shows up
+// as a slow page load.
+async function primeRelayHealth(maxWaitMs = 250) {
+  const work = relayConnectedForSession({ takeOver: false }).catch(() => false);
+  if (!maxWaitMs) return work;
+  let timer = 0;
+  const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(false), maxWaitMs); });
+  try { return await Promise.race([work, timeout]); }
+  finally { clearTimeout(timer); }
+}
 function relayOnlyActive() {
   return relayHealth.connected === true && relayHealth.mode !== "fallback";
 }
@@ -2315,8 +2327,20 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   // a stale "no relay" answer is what put a Chromium surface over a page the
   // relay was already fetching, and left refused sites (neal.fun) on a browser
   // that reaches them from Veyra's address.
+  // Every lane decision below reads relayHealth, and the hosted Chromium lane
+  // must never start while a relay carries this session. Refresh it here, before
+  // resolveStrategy reads it, instead of only on the direct-on-challenge path:
+  // a stale "no relay" answer is what put a Chromium surface over a page the
+  // relay was already fetching, and left refused sites (neal.fun) on a browser
+  // that reaches them from Veyra's address.
+  //
+  // Waiting for that answer is not free: on a cold cache it is a round trip to
+  // the server, and no page should wait on it. The fetch starts here and the
+  // navigation waits at most a moment for it; anything slower is answered by
+  // the cached value and reconciled before a lane is actually opened, which is
+  // where the wrong answer would matter.
   if (state.session?.relayCode && state.session?.relaySecret) {
-    await relayConnectedForSession({ takeOver: false }).catch(() => false);
+    await primeRelayHealth(250);
     if (!state.tabs.includes(t)) return;
   }
   const lane = signinLane();
