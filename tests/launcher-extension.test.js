@@ -32,10 +32,13 @@ test("URL helpers", () => {
 test("relay shortcut opens the app's own Settings route", () => {
   // The relay is permanent per account, so its command is copied and revoked in
   // Settings. The launcher only needs to land on the same URL the app uses.
-  assert.equal(settingsUrl(), "https://homekidchud.github.io/VeyraBrowser/web/browse/settings");
+  // Deep links live at the site root; nesting them under /browse/ lands on the
+  // host's 404 fallback and opens a new tab instead of Settings.
+  assert.equal(settingsUrl(), "https://homekidchud.github.io/VeyraBrowser/web/settings");
+  assert.equal(settingsUrl("https://veyra.example/app/browse/"), "https://veyra.example/app/settings");
   assert.equal(settingsUrl("https://veyra.example/app/"), "https://veyra.example/app/settings");
-  assert.equal(settingsUrl("http://insecure.example/"), "https://homekidchud.github.io/VeyraBrowser/web/browse/settings", "only https frontends are followed");
-  assert.equal(settingsUrl("https://user:pw@veyra.example/app/"), "https://homekidchud.github.io/VeyraBrowser/web/browse/settings", "credentials are refused");
+  assert.equal(settingsUrl("http://insecure.example/"), "https://homekidchud.github.io/VeyraBrowser/web/settings", "only https frontends are followed");
+  assert.equal(settingsUrl("https://user:pw@veyra.example/app/"), "https://homekidchud.github.io/VeyraBrowser/web/settings", "credentials are refused");
   const popup = readFileSync(new URL("popup.html", dir), "utf8");
   assert.match(popup, /id="open-relay"/, "the popup offers the relay shortcut");
   const popupJs = readFileSync(new URL("popup.js", dir), "utf8");
