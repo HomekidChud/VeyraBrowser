@@ -23,6 +23,21 @@ export function veyraLink(input, frontend = FRONTEND_DEFAULT) {
   return u.href;
 }
 
+/**
+ * The relay lives in Settings, and it is now permanent per account: the same
+ * command keeps working across sessions and deploys, so "where do I copy it
+ * again, and how do I turn it off" is a place people return to. The app's own
+ * routes are path based (`/browse/` + `/settings`), so this matches the links
+ * Veyra makes for itself rather than inventing a query parameter.
+ */
+export function settingsUrl(frontend = FRONTEND_DEFAULT) {
+  try {
+    return new URL("settings", normalizeFrontend(frontend) || FRONTEND_DEFAULT).href;
+  } catch {
+    return new URL("settings", FRONTEND_DEFAULT).href;
+  }
+}
+
 export function normalizeFrontend(raw) {
   try {
     const u = new URL(String(raw || "").trim());

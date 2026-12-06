@@ -1,4 +1,4 @@
-import { directSiteUrl, veyraLink } from "./lib/urls.js";
+import { directSiteUrl, settingsUrl, veyraLink } from "./lib/urls.js";
 import { getFrontend, getStatus, getSettings, ext } from "./lib/store.js";
 
 const $ = id => document.getElementById(id);
@@ -52,4 +52,7 @@ $("direct-btn").addEventListener("click", () => {
   openTab(target);
 });
 $("open-app").addEventListener("click", async e => { e.preventDefault(); openTab(await frontend); });
+// The relay is permanent now, so the command is copied (and turned off) in
+// Settings rather than on the page that happened to be refused.
+$("open-relay").addEventListener("click", async e => { e.preventDefault(); openTab(settingsUrl(await frontend)); });
 $("open-options").addEventListener("click", e => { e.preventDefault(); ext.runtime.openOptionsPage(); window.close(); });
