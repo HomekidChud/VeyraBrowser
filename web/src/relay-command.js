@@ -1,7 +1,9 @@
 // Builds the one-line Veyra Relay command shown in Settings → Veyra VPN.
 //
-// The code and secret are issued per session and are base64url, so anything
-// else is refused rather than pasted into a shell command.
+// The code and secret are base64url, so anything else is refused rather than
+// pasted into a shell command. A signed-in visitor's relay identity is durable
+// (it is not tied to one browsing session), so the same command keeps working
+// until the relay is stopped or turned off.
 export const RELAY_SCRIPT_URL = "https://raw.githubusercontent.com/HomekidChud/VeyraServer/main/relay/veyra-relay.js";
 
 const CREDENTIAL = /^[A-Za-z0-9_-]{8,80}$/;
@@ -29,7 +31,20 @@ export function maskRelaySecret(command) {
   return String(command || "").replace(/(--secret\s+)(\S+)/, (_, flag, secret) => `${flag}${MASK.repeat(Math.min(12, secret.length))}`);
 }
 
-export function relayStatusText({ code, connected } = {}) {
+export function relayStatusText({ code, connected, permanent } = {}) {
   if (!relayCredential(code)) return "";
-  return connected ? "A relay is running for this session." : "No relay is running for this session yet.";
+  if (connected) return permanent ? "A relay is running; it stays paired until you stop it." : "A relay is running for this session.";
+  return permanent ? "No relay is running yet. This command keeps working until you stop it." : "No relay is running for this session yet.";
+}
+
+/**
+ * One line explaining how long this command lasts, so the panel never promises
+ * a lifetime the server does not honour.
+ */
+export function relayLifetimeText({ permanent, expiresAt } = {}) {
+  if (permanent) return "This relay has no session limit: it keeps working while the program runs and stops the moment you stop it or press Turn off.";
+  if (!expiresAt) return "This relay belongs to the current session and stops when that session ends.";
+  const when = new Date(expiresAt);
+  if (Number.isNaN(when.getTime())) return "This relay belongs to the current session and stops when that session ends.";
+  return `This relay belongs to the current session and stops when that session ends (${when.toLocaleString()}). Sign in to keep one permanently.`;
 }

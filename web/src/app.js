@@ -1761,7 +1761,7 @@ export async function ensureSession() {
 function adoptSession(body, resumed = false) {
   const limit = Number(body.timeLimitMs) || 0;
   state.serverLimitMs = limit;
-  state.session = { id: body.sessionId, startedAt: body.createdAt ? Date.parse(body.createdAt) : Date.now(), limitMs: limit, expiresAt: limit ? Date.now() + Number(body.remainingMs ?? limit) : Infinity, ephemeral: INCOGNITO || body.guest === true || !auth.user, relayCode: String(body.relay?.code || ""), relaySecret: String(body.relay?.secret || ""), controller: new AbortController() };
+  state.session = { id: body.sessionId, startedAt: body.createdAt ? Date.parse(body.createdAt) : Date.now(), limitMs: limit, expiresAt: limit ? Date.now() + Number(body.remainingMs ?? limit) : Infinity, ephemeral: INCOGNITO || body.guest === true || !auth.user, relayCode: String(body.relay?.code || ""), relaySecret: String(body.relay?.secret || ""), relayPermanent: body.relay?.permanent === true, relayExpiresAt: body.relay?.expiresAt || null, controller: new AbortController() };
   if (!INCOGNITO && auth.user) { save("veyra-live-session", { id: body.sessionId, startedAt: state.session.startedAt }); rememberTabSession(body.sessionId); claimSessionOwner(body.sessionId); }
   state.lastUserActivity = Date.now(); state.sessionWarned = {};
   addLog("info", `Session ${body.sessionId.slice(0, 8)} ${resumed ? "revisited" : "started"}${limit ? ` (${fmtClock(Number(body.remainingMs ?? limit))} remaining)` : ""}.`);
