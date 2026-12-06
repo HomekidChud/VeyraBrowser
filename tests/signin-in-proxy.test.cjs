@@ -46,7 +46,8 @@ const path = require("node:path");
 
   assert.match(ui, /Sign-in pages open in secure Chromium/, "the site-info popover must explain secure sign-in routing");
   assert.match(ui, /Sign in with Google in Chromium/, "the browser menu exposes immediate Chromium sign-in");
-  assert.match(settings, /Sign-in pages and forms open in secure Chromium/, "settings must explain the Chromium-only sign-in policy");
+  assert.match(settings, /select\("signinLane", "Sign-in pages"/, "settings must expose the sign-in lane choice");
+  assert.match(settings, /Secure Chromium keeps sign-in inside the hosted Browser Lane/, "settings must explain that Chromium is still the fallback lane");
 
   console.log("VeyraBrowser secure Chromium sign-in routing checks passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });

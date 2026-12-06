@@ -2246,7 +2246,16 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   t.needsInitialLoad = false;
   t.velocityState = ""; t.pendingNavigation = null; t.queuedCrawler = null; t.crawlToken = null;
   if (!allowAccount && interceptAccount(url, t.url)) return;
-  const secureSignin = !allowAccount && isSignInUrl(url);
+  const lane = signinLane();
+  let signinRelayReady = false;
+  if (!allowAccount && lane !== "browser" && !forceBrowser && !requireBrowser && isSignInUrl(url)) {
+    // A relay the user runs themselves is a valid lane for sign-in pages; without
+    // one, secure Chromium stays mandatory so a login never falls through to a
+    // plain proxy request.
+    signinRelayReady = lane === "proxy" || await relayConnectedForSession().catch(() => false);
+    if (!state.tabs.includes(t) || t.url !== url) return;
+  }
+  const secureSignin = !allowAccount && lane !== "proxy" && !signinRelayReady && isSignInUrl(url);
   forceBrowser = forceBrowser || secureSignin;
   requireBrowser = requireBrowser || secureSignin;
   url = normalizeYouTubeUrl(url);
@@ -4546,9 +4555,26 @@ function ackEmbedPing(e) {
   if (t.popupOf) relayIntoFrame(t, { type: "veyra:popup-role" });
 }
 
+function signinLane() {
+  const lane = String(settings.signinLane || "relay");
+  return ["relay", "browser", "proxy"].includes(lane) ? lane : "relay";
+}
 function chooseSignin(t, url) {
   if (interceptAccount(url, t.url)) return;
-  startChromiumSignin(t, url, hostOf(url));
+  const lane = signinLane();
+  if (lane === "proxy") { startProxySignin(t, url); return; }
+  if (lane === "browser") { startChromiumSignin(t, url, hostOf(url)); return; }
+  void relayConnectedForSession().then(connected => {
+    if (connected) startProxySignin(t, url);
+    else startChromiumSignin(t, url, hostOf(url));
+  }).catch(() => startChromiumSignin(t, url, hostOf(url)));
+}
+function startProxySignin(t, targetUrl) {
+  if (!t || !targetUrl) return;
+  const host = hostOf(targetUrl);
+  addLog("info", `Loading ${host} sign-in through your relay.`);
+  toast(`Using your relay for ${host} sign-in…`, { kind: "info", ms: 3200 });
+  void loadInTab(t, targetUrl, { loadFrame: true, allowAccount: true, record: null });
 }
 
 function startChromiumSignin(t, targetUrl, provider = "site") {
