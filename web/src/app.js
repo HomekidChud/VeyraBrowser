@@ -58,7 +58,7 @@ import { DIRECT_SITE_NOTICE, SLOW_PROXY_NOTICE, originalSiteUrl, proxyStatusNoti
 import { describeError, errorReportText, normalizeErrorCode } from "./error-codes.js?v=2";
 import { isXnxxVideoPage } from "./video-routing.js?v=1";
 import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
-import { keepProxyWithRelay } from "./relay-escalation.js?v=1";
+import { keepProxyWithRelay, browserLaneAllowed } from "./relay-escalation.js?v=2";
 import { readRelayPairing } from "./relay-pairing.js?v=1";
 import { siteHostKey, shouldLoadDirectly, rememberDirectSite, challengeDirectEligible } from "./direct-site.js?v=1";
 
@@ -989,16 +989,22 @@ export function updateIdentity() {
   if (t.view === "page" && t.url) {
     const secure = /^https:/.test(t.url);
     const vpn = state.vpn.connected && !t.localPage;
-    icon = t.localPage ? "i-link" : vpn ? "i-vpn" : secure ? "i-lock" : "i-info";
-    chip.classList.add(vpn ? "vpn" : secure ? "secure" : "warn");
-    label = t.localPage ? "Direct" : vpn ? "VPN" : t.browserMode === "BROWSER_ENGINE" ? "Chromium" : t.failoverReason ? "Fast (limited)" : "";
+    // The relay is the lane, so it is what the chip should name. "Fast proxy"
+    // and "Chromium" both describe where the bytes came from before a relay
+    // carried the session, and saying either while the relay is running made it
+    // look as if Veyra had ignored it.
+    const relay = !t.localPage && !t.directSite && relayOnlyActive();
+    icon = t.localPage ? "i-link" : relay ? "i-shield" : vpn ? "i-vpn" : secure ? "i-lock" : "i-info";
+    chip.classList.add(vpn || relay ? "vpn" : secure ? "secure" : "warn");
+    label = t.localPage ? "Direct" : relay ? "Relay" : vpn ? "VPN" : t.browserMode === "BROWSER_ENGINE" ? "Chromium" : t.failoverReason ? "Fast (limited)" : "";
   } else if (t.view !== "newtab") { icon = "i-shield"; label = "Veyra"; chip.classList.add("secure"); }
   chip.innerHTML = `<svg><use href="#${icon}"/></svg><span id="siteChipText">${esc(label)}</span>`;
   const bm = t.url && state.bookmarks.some(b => b.url === t.url);
   $("starBtn").classList.toggle("on", !!bm); $("starBtn").disabled = !(t.view === "page" && t.url);
   $("zoomChip").classList.toggle("hidden", !(t.view === "page" && t.zoom !== 1)); $("zoomChip").textContent = Math.round(t.zoom * 100) + "%";
   const directPlayer = t.localPage === "youtube" || (t.localPage === "tiktok" && tiktokTarget(t.url)?.player);
-  const statusText = t.view === "page" ? (t.loading ? `Loading ${hostOf(t.url)}…` : t.url ? `${directPlayer ? "Direct player" : t.localPage ? "Direct launch" : t.directSite ? "Direct" : t.browserMode === "BROWSER_ENGINE" ? "Chromium" : t.failoverReason ? "Fast mode (limited)" : "Fast proxy"} · ${hostOf(t.url)}` : "Ready") : INTERNAL[t.view]?.title || "Ready";
+  const relayLane = !t.localPage && !t.directSite && relayOnlyActive();
+  const statusText = t.view === "page" ? (t.loading ? `Loading ${hostOf(t.url)}…` : t.url ? `${directPlayer ? "Direct player" : t.localPage ? "Direct launch" : t.directSite ? "Direct" : relayLane ? "Relay" : t.browserMode === "BROWSER_ENGINE" ? "Chromium" : t.failoverReason ? "Fast mode (limited)" : "Fast proxy"} · ${hostOf(t.url)}` : "Ready") : INTERNAL[t.view]?.title || "Ready";
   $("statusLeft").textContent = t.errorCode ? `${t.errorCode} · ${statusText}` : statusText;
   $("statusLeft").dataset.copy = t.errorCode ? t.errorReport || "" : "";
   $("statusLeft").title = t.errorCode ? "Click to copy error details" : "";
@@ -1376,7 +1382,7 @@ async function serverChromiumAvailable() {
 // Is a relay actually carrying this session right now? Cached briefly so a
 // page load does not ask once per challenge message.
 let relayHealth = { code: "", at: 0, connected: false, mode: "" };
-async function relayConnectedForSession() {
+async function relayConnectedForSession({ takeOver = true } = {}) {
   const code = String(state.session?.relayCode || "");
   const secret = String(state.session?.relaySecret || "");
   if (!code || !secret) return false;
@@ -1391,6 +1397,9 @@ async function relayConnectedForSession() {
     mode = String(status?.mode || "");
   } catch { connected = false; }
   relayHealth = { code, at: Date.now(), connected, mode };
+  // `takeOver: false` is for a caller that is itself mid-load for a tab: moving
+  // that tab would start a second load of the same URL and the two would race.
+  if (connected && takeOver) takeOverChromiumTabs();
   return connected;
 }
 // While the relay is connected it is the session's only exit, so no page may
@@ -1399,6 +1408,38 @@ async function relayConnectedForSession() {
 // synchronous so lane decisions that run per navigation can consult it.
 function relayOnlyActive() {
   return relayHealth.connected === true && relayHealth.mode !== "fallback";
+}
+// A relay that connects while a tab is already on the hosted Chromium lane has
+// to take that tab back. Chromium runs on the browser-lane server, from that
+// server's own address and with its own session store, so it has no idea a
+// relay is carrying this browser: a page shown there was never fetched from the
+// visitor's connection, and a site that refused Veyra cannot load there at all.
+// Runs once per relay code so a reconnect does not reload the tab in a loop.
+let relayTakeoverFor = "";
+function takeOverChromiumTabs() {
+  const code = String(state.session?.relayCode || "");
+  if (!code || !relayOnlyActive() || relayTakeoverFor === code) return;
+  relayTakeoverFor = code;
+  const remote = state.tabs.filter(t => t.browserSessionId || t.browserLaneSessionId);
+  if (!remote.length) return;
+  const shown = displayedRemote;
+  for (const t of remote) {
+    addLog("info", `Your Veyra Relay is connected, so ${hostOf(t.url) || "this tab"} moves off Chromium and onto your own connection.`);
+    const was = t.browserSessionId;
+    void releaseBrowserLaneSession(t).catch(() => {});
+    Object.assign(t, { browserMode: "FAST_PROXY", browserSessionId: "", browserStatus: "", renderWinner: "" });
+    if (t.failoverReason === "relay") t.failoverReason = "";
+    if (was && was === shown) clearRemoteSurface();
+  }
+  renderTabs();
+  const t = activeTab();
+  // A tab that is already loading the right URL is left alone; its own load will
+  // now run on the proxy, and a second one would only fetch the page twice.
+  if (t && remote.includes(t) && !t.loading && t.view === "page" && t.url && !t.localPage) {
+    void loadInTab(t, t.url, { loadFrame: true, trackHistory: false });
+  } else if (t && remote.includes(t)) {
+    showFrameForTab(t);
+  }
 }
 async function routeBrowserRequired(t, url, key, reason) {
   const frame = frameFor(t), load = t.pageLoad;
@@ -2268,6 +2309,16 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   t.needsInitialLoad = false;
   t.velocityState = ""; t.pendingNavigation = null; t.queuedCrawler = null; t.crawlToken = null;
   if (!allowAccount && interceptAccount(url, t.url)) return;
+  // Every lane decision below reads relayHealth, and the hosted Chromium lane
+  // must never start while a relay carries this session. Refresh it here, before
+  // resolveStrategy reads it, instead of only on the direct-on-challenge path:
+  // a stale "no relay" answer is what put a Chromium surface over a page the
+  // relay was already fetching, and left refused sites (neal.fun) on a browser
+  // that reaches them from Veyra's address.
+  if (state.session?.relayCode && state.session?.relaySecret) {
+    await relayConnectedForSession({ takeOver: false }).catch(() => false);
+    if (!state.tabs.includes(t)) return;
+  }
   const lane = signinLane();
   let signinRelayReady = false;
   if (!allowAccount && lane !== "browser" && !forceBrowser && !requireBrowser && isSignInUrl(url)) {
@@ -2503,7 +2554,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
         if (!current() || t.browserSessionId || t.renderWinner === "browser") return;
         capability(url).then(mode => {
           if (!current() || t.browserSessionId || t.renderWinner === "browser") return;
-          if (mode === "BROWSER_ENGINE") void raceChromium();
+          if (mode === "BROWSER_ENGINE" && !relayOnlyActive()) void raceChromium();
         }).catch(() => {});
       }, 1800);
     } else {
@@ -2580,7 +2631,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
       if (!current()) return;
       if (mode === "ACCELERATED_PROXY" && !leanFor(url)) scheduleDeferredCrawler(t, url, session, true, 150);
 
-      else if (mode === "BROWSER_ENGINE" && browserFallbackAllowed() && t.loading) {
+      else if (mode === "BROWSER_ENGINE" && browserFallbackAllowed() && !relayOnlyActive() && t.loading) {
         t.loadStrategy = "combined"; t.renderWinner = "";
         void raceChromium();
       }
@@ -2972,11 +3023,29 @@ function startBrowserSession(t, url, options = {}) {
 function browserEngineUnavailable(error) {
   const code = String(error?.code || error?.body?.code || "");
   const status = Number(error?.status || 0);
-  return ["BROWSER_ENGINE_UNAVAILABLE", "BROWSER_DISABLED", "BROWSER_UNAVAILABLE"].includes(code)
+  return ["BROWSER_ENGINE_UNAVAILABLE", "BROWSER_DISABLED", "BROWSER_UNAVAILABLE", "BROWSER_DISABLED_RELAY"].includes(code)
     || (status === 503 && /browser|chromium|engine/i.test(`${error?.message || ""} ${code}`));
+}
+// Chromium is not a lane a relay session may use. The server refuses it on the
+// session's own origin, but the browser lane is a separate deployment with its
+// own session store and its own address, so nothing there can know a relay is
+// carrying this browser. The decision therefore has to be made here, before a
+// lane session is created, or the tab ends up on a Chromium surface that shows
+// "Starting Chromium…" over a page the relay was already fetching fine.
+const RELAY_LANE_REFUSED = Object.freeze({ ok: false, fallback: true, reason: "relay" });
+async function relayOwnsTheLane(url) {
+  const connected = await relayConnectedForSession().catch(() => false);
+  if (browserLaneAllowed({ relayConnected: connected })) return false;
+  addLog("info", `Your Veyra Relay carries this session, so ${hostOf(url) || "this page"} stays on your own connection instead of starting Chromium.`);
+  return true;
 }
 async function openBrowserSession(t, url, { background = false }, current) {
   let sid = state.session?.id || "";
+  if (await relayOwnsTheLane(url)) {
+    if (!current()) return { stale: true };
+    t.browserMode = "FAST_PROXY"; t.browserSessionId = ""; t.browserStatus = "";
+    return { ...RELAY_LANE_REFUSED };
+  }
   try {
     if (BROWSER_API !== API) sid = await ensureBrowserLaneSession(t, url);
   } catch (e) {
