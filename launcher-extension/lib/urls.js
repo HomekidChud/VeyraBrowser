@@ -23,6 +23,29 @@ export function veyraLink(input, frontend = FRONTEND_DEFAULT) {
   return u.href;
 }
 
+/**
+ * The relay lives in Settings, and it is now permanent per account: the same
+ * command keeps working across sessions and deploys, so "where do I copy it
+ * again, and how do I turn it off" is a place people return to. The app's own
+ * routes are path based (`/browse/` + `/settings`), so this matches the links
+ * Veyra makes for itself rather than inventing a query parameter.
+ */
+export function settingsUrl(frontend = FRONTEND_DEFAULT) {
+  const base = normalizeFrontend(frontend) || FRONTEND_DEFAULT;
+  try {
+    const url = new URL(base);
+    // Routes live at the site root; /browse/ is one of them, so settings must
+    // not nest inside it. A deep link there falls through the host's 404
+    // fallback instead of opening the section.
+    url.pathname = url.pathname.replace(/\/browse\/$/, "/");
+    url.search = "";
+    url.hash = "";
+    return new URL("settings", url).href;
+  } catch {
+    return new URL("settings", FRONTEND_DEFAULT.replace(/\/browse\/$/, "/")).href;
+  }
+}
+
 export function normalizeFrontend(raw) {
   try {
     const u = new URL(String(raw || "").trim());
