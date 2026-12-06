@@ -13,6 +13,16 @@ const win = relayCommand({ code, secret, platform: "win" });
 assert.match(win, /^curl\.exe -fsSL "https/);
 assert.match(win, /; node veyra-relay\.js --code AbCdEfGhIjKl --secret s3cr3t_s3cr3t_s3cr3t$/);
 
+// Termux starts without Node, so the phone line installs it only when it is
+// missing and keeps the script on disk for the next run.
+const termux = relayCommand({ code, secret, platform: "termux" });
+assert.match(termux, /^command -v node >\/dev\/null \|\| pkg install -y nodejs; /, "installs Node only when it is absent");
+assert.ok(termux.includes(`-o ~/veyra-relay.js`), "keeps the script on the phone");
+assert.match(termux, /&& node ~\/veyra-relay\.js --code AbCdEfGhIjKl --secret s3cr3t_s3cr3t_s3cr3t$/, "runs the saved copy");
+assert.ok(!termux.includes("| node -"), "a phone keeps the script instead of streaming it");
+assert.equal(relayCommand({ code: `${code}; rm -rf ~`, secret, platform: "termux" }), "", "credentials are not shell text on a phone either");
+assert.equal(relayCommand({ code, secret: "short secret", platform: "termux" }), "", "a phone command never carries a bad secret");
+
 assert.equal(relayCommand({ code: "", secret }), "", "no code, no command");
 assert.equal(relayCommand({ code, secret: "" }), "", "no secret, no command");
 assert.equal(relayCommand({ code: `${code}; rm -rf ~`, secret }), "", "credentials are not shell text");
@@ -37,5 +47,8 @@ assert.match(relayLifetimeText({ permanent: true }), /no session limit/);
 assert.match(relayLifetimeText({ permanent: false, expiresAt: "2030-01-02T03:04:05Z" }), /stops when that session ends/);
 assert.match(relayLifetimeText({}), /stops when that session ends/);
 assert.doesNotMatch(relayLifetimeText({ permanent: false }), /Sign in/, "no upgrade nag without an expiry to quote");
+
+assert.ok(maskRelaySecret(termux).includes("command -v node"), "the masked phone line still shows how it starts");
+assert.ok(!maskRelaySecret(termux).includes(secret), "the masked phone line hides the secret");
 
 console.log("Relay command checks passed");

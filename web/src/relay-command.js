@@ -21,6 +21,12 @@ export function relayCommand({ code, secret, scriptUrl = RELAY_SCRIPT_URL, platf
   if (platform === "win") {
     return `curl.exe -fsSL "${scriptUrl}" -o veyra-relay.js; node veyra-relay.js --code ${safeCode} --secret ${safeSecret}`;
   }
+  // Termux is the only shell an Android phone offers, and it starts without
+  // Node. The script holds its own wake lock, so nothing else is needed; the
+  // saved copy means a second run does not download it again.
+  if (platform === "termux") {
+    return `command -v node >/dev/null || pkg install -y nodejs; curl -fsSL ${scriptUrl} -o ~/veyra-relay.js && node ~/veyra-relay.js --code ${safeCode} --secret ${safeSecret}`;
+  }
   return `curl -fsSL ${scriptUrl} | node - --code ${safeCode} --secret ${safeSecret}`;
 }
 

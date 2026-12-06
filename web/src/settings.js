@@ -4,7 +4,7 @@ import { changeStudioAppearance, studioMarkup, wireStudio } from "./studio.js?v=
 import { performanceMarkup } from "./velocity.js?v=2";
 import { STREAM_PRESETS, streamPreset, measureVeyraConnection } from "./remote-frames.js?v=1";
 import { settingsPins, settingSearchTerms, settingTextMatches } from "./settings-model.js?v=1";
-import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL } from "./relay-command.js?v=2";
+import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL } from "./relay-command.js?v=3";
 import { BINDING_KEY_GROUPS, assignableBinding, buildShortcutBinding, shortcutClashes, storeShortcutKeys } from "./shortcuts-model.js?v=2";
 import { GUIDES } from "./settings-guides.js?v=2";
 import { SEARCH_PRIVACY, searchPrivacy } from "./search-privacy.js?v=1";
@@ -161,7 +161,7 @@ function vpnSection() {
     ${row("Status", B.state.vpn?.connected ? `Connected to ${B.state.vpn.profile?.name || "an exit"}` : "Not connected", `<button class="btn" data-act="openVpn">Open VPN</button>`)}
     ${row("Connect automatically", settings.vpnAutoProfile ? `New sessions use ${settings.vpnAutoProfile}.` : "Off. Choose an exit in the VPN page.", settings.vpnAutoProfile ? `<button class="btn" data-act="vpnAutoOff">Turn off</button>` : "")}
     <div class="s-row" style="display:block">
-      <div class="s-label"><b>Veyra Relay</b><span>Fetch sites that refuse Veyra from this computer's connection. One command, nothing to install — Node 18+ is the only requirement.</span></div>
+      <div class="s-label"><b>Veyra Relay</b><span>Fetch sites that refuse Veyra from your own connection. One command, nothing to install — Node 18+ is the only requirement. On Android, run it in Termux: the command installs Node and the relay keeps itself awake.</span></div>
       <div class="relay-card" id="relayCard"><span class="muted small">Loading…</span></div>
     </div>
     <div class="s-row" style="display:block">
@@ -526,6 +526,12 @@ async function act(a, el) {
       if (!command) return toast("Start a new session for a relay command", { kind: "err" });
       return copyText(command);
     }
+    case "copyRelayCommandTermux": {
+      const session = B.state.session;
+      const command = relayCommand({ code: session?.relayCode, secret: session?.relaySecret, platform: "termux" });
+      if (!command) return toast("Start a new session for a relay command", { kind: "err" });
+      return copyText(command);
+    }
     case "applyServerConnection": {
       const mode = settings.serverMode;
       const api = mode === "local" ? normalizeApiUrl(settings.localServerUrl || "http://localhost:10000") : normalizeApiUrl(settings.customServerUrl);
@@ -751,10 +757,11 @@ async function renderRelayCard() {
     <div class="relay-actions">
       <button class="btn primary sm" data-act="copyRelayCommand">Copy command</button>
       <button class="btn ghost sm" data-act="copyRelayCommandWindows">Copy for Windows</button>
+      <button class="btn ghost sm" data-act="copyRelayCommandTermux">Copy for Android (Termux)</button>
       <a class="btn ghost sm" href="${esc(RELAY_SCRIPT_URL)}" target="_blank" rel="noopener" download>Download script</a>
       ${creds.permanent ? `<button class="btn danger sm" data-act="revokeRelay">Turn off relay</button>` : ""}
     </div>
-    <p class="muted small relay-note">${esc(relayStatusText(creds))} Paste it in Terminal on the computer whose connection the site should see. The secret is masked here and copied in full. ${esc(relayLifetimeText(creds))}</p>`;
+    <p class="muted small relay-note">${esc(relayStatusText(creds))} Paste it in Terminal on the machine whose connection the site should see. On a phone, install Termux and use the Android command; it installs Node if needed and the relay holds its own wake lock. The secret is masked here and copied in full. ${esc(relayLifetimeText(creds))}</p>`;
 }
 
 async function decodeVeyraNodeCode(input) {
