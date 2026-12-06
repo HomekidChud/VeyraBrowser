@@ -4,7 +4,7 @@ import { changeStudioAppearance, studioMarkup, wireStudio } from "./studio.js?v=
 import { performanceMarkup } from "./velocity.js?v=2";
 import { STREAM_PRESETS, streamPreset, measureVeyraConnection } from "./remote-frames.js?v=1";
 import { settingsPins, settingSearchTerms, settingTextMatches } from "./settings-model.js?v=1";
-import { relayCommand, maskRelaySecret, relayStatusText, RELAY_SCRIPT_URL } from "./relay-command.js?v=1";
+import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL } from "./relay-command.js?v=2";
 import { BINDING_KEY_GROUPS, assignableBinding, buildShortcutBinding, shortcutClashes, storeShortcutKeys } from "./shortcuts-model.js?v=2";
 import { GUIDES } from "./settings-guides.js?v=2";
 import { SEARCH_PRIVACY, searchPrivacy } from "./search-privacy.js?v=1";
@@ -506,6 +506,20 @@ async function act(a, el) {
       if (!command) return toast("Start a new session for a relay command", { kind: "err" });
       return copyText(command);
     }
+    case "revokeRelay": {
+      const session = B.state.session;
+      const code = String(session?.relayCode || "");
+      const secret = String(session?.relaySecret || "");
+      if (!code || !secret) return toast("Nothing to turn off", { kind: "err" });
+      try {
+        await api("/api/relay/revoke", { method: "POST", json: { code, secret }, timeoutMs: 10000 });
+        session.relayCode = ""; session.relaySecret = ""; session.relayConnected = false;
+        session.relayPermanent = false; session.relayExpiresAt = null;
+        toast("Relay turned off. The next command you copy will be a new one.");
+        await renderRelayCard();
+      } catch (e) { toast(e?.message || "Could not turn the relay off", { kind: "err" }); }
+      return;
+    }
     case "copyRelayCommandWindows": {
       const session = B.state.session;
       const command = relayCommand({ code: session?.relayCode, secret: session?.relaySecret, platform: "win" });
@@ -699,7 +713,13 @@ async function relayCredentials() {
   const session = B.state.session;
   if (!session?.id) return null;
   if (session.relayCode && session.relaySecret) {
-    return { code: String(session.relayCode), secret: String(session.relaySecret), connected: session.relayConnected === true };
+    return {
+      code: String(session.relayCode),
+      secret: String(session.relaySecret),
+      connected: session.relayConnected === true,
+      permanent: session.relayPermanent === true,
+      expiresAt: session.relayExpiresAt || null
+    };
   }
   try {
     const r = await api(`/api/session/${session.id}/relay`, { timeoutMs: 8000 });
@@ -707,7 +727,9 @@ async function relayCredentials() {
     session.relayCode = String(r.code);
     session.relaySecret = String(r.secret);
     session.relayConnected = r.connected === true;
-    return { code: session.relayCode, secret: session.relaySecret, connected: session.relayConnected };
+    session.relayPermanent = r.permanent === true;
+    session.relayExpiresAt = r.expiresAt || null;
+    return { code: session.relayCode, secret: session.relaySecret, connected: session.relayConnected, permanent: session.relayPermanent, expiresAt: session.relayExpiresAt };
   } catch { return null; }
 }
 
@@ -716,12 +738,12 @@ async function renderRelayCard() {
   if (!el) return;
   const creds = await relayCredentials();
   if (!creds) {
-    el.innerHTML = `<p class="muted small">Relay credentials are issued with each session. ${B.state.session?.id ? "Start a new session to get a command." : "Open a session first."}</p>`;
+    el.innerHTML = `<p class="muted small">Relay credentials are issued with each session. ${B.state.session?.id ? "Reload the page to fetch a command." : "Open a session first."}</p>`;
     return;
   }
   const command = relayCommand(creds);
   if (!command) {
-    el.innerHTML = `<p class="muted small">This session has no usable relay credentials. Start a new session.</p>`;
+    el.innerHTML = `<p class="muted small">This session has no usable relay credentials. Reload the page, or sign in for a permanent relay.</p>`;
     return;
   }
   el.innerHTML = `
@@ -730,8 +752,9 @@ async function renderRelayCard() {
       <button class="btn primary sm" data-act="copyRelayCommand">Copy command</button>
       <button class="btn ghost sm" data-act="copyRelayCommandWindows">Copy for Windows</button>
       <a class="btn ghost sm" href="${esc(RELAY_SCRIPT_URL)}" target="_blank" rel="noopener" download>Download script</a>
+      ${creds.permanent ? `<button class="btn danger sm" data-act="revokeRelay">Turn off relay</button>` : ""}
     </div>
-    <p class="muted small relay-note">${esc(relayStatusText(creds))} Paste it in Terminal on the computer whose connection the site should see. The secret is masked here and copied in full, and it stops working when this session ends.</p>`;
+    <p class="muted small relay-note">${esc(relayStatusText(creds))} Paste it in Terminal on the computer whose connection the site should see. The secret is masked here and copied in full. ${esc(relayLifetimeText(creds))}</p>`;
 }
 
 async function decodeVeyraNodeCode(input) {

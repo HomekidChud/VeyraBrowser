@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { relayCommand, maskRelaySecret, relayStatusText, RELAY_SCRIPT_URL } from "../web/src/relay-command.js";
+import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL } from "../web/src/relay-command.js";
 
 const code = "AbCdEfGhIjKl";
 const secret = "s3cr3t_s3cr3t_s3cr3t";
@@ -28,5 +28,14 @@ assert.equal(maskRelaySecret(""), "");
 assert.equal(relayStatusText({ code, connected: true }), "A relay is running for this session.");
 assert.equal(relayStatusText({ code: "", connected: false }), "");
 assert.match(relayStatusText({ code }), /No relay is running/);
+
+// A permanent relay says so, because the panel must not promise a session lifetime
+// the server no longer enforces.
+assert.match(relayStatusText({ code, connected: true, permanent: true }), /stays paired until you stop it/);
+assert.match(relayStatusText({ code, permanent: true }), /keeps working until you stop it/);
+assert.match(relayLifetimeText({ permanent: true }), /no session limit/);
+assert.match(relayLifetimeText({ permanent: false, expiresAt: "2030-01-02T03:04:05Z" }), /stops when that session ends/);
+assert.match(relayLifetimeText({}), /stops when that session ends/);
+assert.doesNotMatch(relayLifetimeText({ permanent: false }), /Sign in/, "no upgrade nag without an expiry to quote");
 
 console.log("Relay command checks passed");
