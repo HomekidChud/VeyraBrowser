@@ -35,7 +35,9 @@ assert.ok(masked.includes(code), "the visible command still names the code");
 assert.match(masked, /--secret •+$/);
 assert.equal(maskRelaySecret(""), "");
 
-assert.equal(relayStatusText({ code, connected: true }), "A relay is running for this session.");
+// A running relay is the session's only exit now, so the panel says so rather
+// than implying Veyra still fetches and the relay only helps when refused.
+assert.match(relayStatusText({ code, connected: true }), /A relay is running for this session, and every page, file and API call is fetched by that machine, not by Veyra/);
 assert.equal(relayStatusText({ code: "", connected: false }), "");
 assert.match(relayStatusText({ code }), /No relay is running/);
 
