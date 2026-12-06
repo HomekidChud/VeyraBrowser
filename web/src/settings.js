@@ -8,7 +8,7 @@ import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELA
 import { BINDING_KEY_GROUPS, assignableBinding, buildShortcutBinding, shortcutClashes, storeShortcutKeys } from "./shortcuts-model.js?v=2";
 import { GUIDES } from "./settings-guides.js?v=2";
 import { SEARCH_PRIVACY, searchPrivacy } from "./search-privacy.js?v=1";
-import { normalizeApiUrl } from "./api-endpoints.js?v=8.48.2-challenge";
+import { normalizeApiUrl, probeApiEndpoint } from "./api-endpoints.js?v=8.48.2-challenge";
 
 let B;
 const SECTIONS = [
@@ -43,9 +43,9 @@ const SECTION_GROUPS = [
 const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 const row = (label, desc, ctl, extra = "") => `<div class="s-row" ${extra}><div class="s-label"><b>${esc(label)}</b>${desc ? `<span>${esc(desc)}</span>` : ""}</div><div class="s-ctl">${ctl}</div></div>`;
 const toggle = (key, label, desc) => row(label, desc, `<input type="checkbox" class="switch" data-set="${key}" ${settings[key] ? "checked" : ""} aria-label="${esc(label)}">`);
-const select = (key, label, desc, opts) => row(label, desc, `<select class="input" data-set="${key}" aria-label="${esc(label)}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(settings[key]) === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`);
+const select = (key, label, desc, opts, value = settings[key]) => row(label, desc, `<select class="input" data-set="${key}" aria-label="${esc(label)}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(value) === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`);
 const number = (key, label, desc, min, max, step = 1) => row(label, desc, `<input type="number" class="input" style="min-width:120px;width:120px" data-set="${key}" data-num min="${min}" max="${max}" step="${step}" value="${esc(settings[key])}" aria-label="${esc(label)}">`);
-const text = (key, label, desc, ph = "", type = "text") => row(label, desc, `<input type="${type}" class="input" data-set="${key}" placeholder="${esc(ph)}" value="${esc(settings[key] || "")}" aria-label="${esc(label)}" autocomplete="off">`);
+const text = (key, label, desc, ph = "", type = "text", value = settings[key]) => row(label, desc, `<input type="${type}" class="input" data-set="${key}" placeholder="${esc(ph)}" value="${esc(value || "")}" aria-label="${esc(label)}" autocomplete="off">`);
 const button = (label, desc, act, btnLabel, cls = "btn") => row(label, desc, `<button class="${cls}" data-act="${act}">${esc(btnLabel)}</button>`);
 const radios = (key, opts) => `<div class="radio-list">${opts.map(([v, l, s]) => `<label class="radio-row"><input type="radio" name="r-${key}" data-set="${key}" value="${esc(v)}" ${String(settings[key]) === String(v) ? "checked" : ""}><span>${esc(l)}${s ? `<small>${esc(s)}</small>` : ""}</span></label>`).join("")}</div>`;
 const section = (id, title, desc, body) => `<section class="s-section" id="s-${id}" data-section="${id}"><h2>${esc(title)}</h2>${desc ? `<p class="muted">${esc(desc)}</p>` : ""}<div class="s-card">${body}</div></section>`;
@@ -175,12 +175,29 @@ function vpnSection() {
       </div>
     </div>`);
 }
+// The server choice is a draft until Apply succeeds. Choosing "Local
+// VeyraServer" from the dropdown used to save straight away, so a reload with
+// no server running never booted again and there was no way back into Settings.
+const SERVER_KEYS = ["serverMode", "localServerUrl", "localBrowserUrl", "customServerUrl", "customBrowserUrl"];
+let serverDraft = null;
+function serverView() {
+  const applied = {
+    mode: settings.serverMode || "automatic",
+    localServerUrl: settings.localServerUrl || "http://localhost:10000",
+    localBrowserUrl: settings.localBrowserUrl || "",
+    customServerUrl: settings.customServerUrl || "",
+    customBrowserUrl: settings.customBrowserUrl || ""
+  };
+  return serverDraft ? { ...applied, ...serverDraft } : applied;
+}
 function systemSection() {
+  const server = serverView();
   return section("system", "System and engine", "How Veyra loads pages.", `
-    ${select("serverMode", "Veyra server", "Automatic uses hosted Veyra. Custom is for your own HTTPS Render/VeyraServer deployment. Local is for VeyraServer running on this computer.", [["automatic", "Hosted Veyra (automatic)"], ["custom", "My Render / custom server"], ["local", "Local VeyraServer"]])}
-    ${settings.serverMode === "custom" ? `${text("customServerUrl", "Custom server URL", "Enter the public origin only, without /api. HTTPS is required for public servers.", "https://my-veyra.onrender.com", "url")}${text("customBrowserUrl", "Custom Chromium lane URL", "Optional. Leave empty when the same server has Chromium enabled; otherwise enter the separate browser-lane origin.", "https://my-veyra-browser.onrender.com", "url")}` : ""}
-    ${settings.serverMode === "local" ? `${text("localServerUrl", "Local server URL", "Default VeyraServer development URL.", "http://localhost:10000", "url")}${text("localBrowserUrl", "Local Chromium lane URL", "Optional. Leave empty to use the local server URL.", "http://localhost:10000", "url")}` : ""}
-    ${settings.serverMode !== "automatic" ? button("Apply server connection", "Validate the endpoint and reload Veyra using the selected server.", "applyServerConnection", "Apply and reload", "btn primary") : ""}
+    ${select("serverMode", "Veyra server", "Automatic uses hosted Veyra. Custom is for your own HTTPS Render/VeyraServer deployment. Local is for VeyraServer running on this computer. A choice takes effect only after Apply and reload, so Veyra keeps working if that server does not answer.", [["automatic", "Hosted Veyra (automatic)"], ["custom", "My Render / custom server"], ["local", "Local VeyraServer"]], server.mode)}
+    ${server.mode === "custom" ? `${text("customServerUrl", "Custom server URL", "Enter the public origin only, without /api. HTTPS is required for public servers.", "https://my-veyra.onrender.com", "url", server.customServerUrl)}${text("customBrowserUrl", "Custom Chromium lane URL", "Optional. Leave empty when the same server has Chromium enabled; otherwise enter the separate browser-lane origin.", "https://my-veyra-browser.onrender.com", "url", server.customBrowserUrl)}` : ""}
+    ${server.mode === "local" ? `${text("localServerUrl", "Local server URL", "Default VeyraServer development URL. Start VeyraServer before applying.", "http://localhost:10000", "url", server.localServerUrl)}${text("localBrowserUrl", "Local Chromium lane URL", "Optional. Leave empty to use the local server URL.", "http://localhost:10000", "url", server.localBrowserUrl)}` : ""}
+    ${server.mode !== "automatic" || serverDraft ? button("Apply server connection", server.mode === "automatic" ? "Go back to hosted Veyra and reload." : "Checks that /health answers, then reloads Veyra using that server. Nothing is saved if it does not answer.", "applyServerConnection", server.mode === "automatic" ? "Use hosted Veyra" : "Apply and reload", "btn primary") : ""}
+    ${serverDraft ? button("Discard server change", "Goes back to the server Veyra is using now.", "discardServerDraft", "Discard", "btn ghost") : ""}
     ${toggle("youtubeInline", "Inline YouTube player", "Use YouTube’s official player in the video area on eligible watch pages. The player connects directly to YouTube and is off with Veyra VPN or private browsing.")}
     ${select("runtime", "Page loading strategy", "Choose the engines Veyra may use. Fast proxy is the recommended default: it renders most sites quickly without a heavyweight browser. The crawler accelerates the current page only: the proxy paints first, critical assets start early, then bounded discovery warms additional required assets without crawling the whole site during your session.", [["proxy", "Fast proxy (recommended)"], ["crawler", "Fast proxy + page accelerator"], ["combined", "All combined (fastest adaptive)"], ["auto", "Automatic"]])}
     ${CHROMIUM_TRY_DISABLED ? "" : toggle("browserFallback", "Allow Chromium fallback", "In Automatic and Proxy + crawler modes, use Chromium when the lightweight renderer cannot handle a site.")}
@@ -398,6 +415,12 @@ function setValue(el) {
     if (changeStudioAppearance({ [key]: v })) toast("Appearance updated", { ms: 1200 });
     return;
   }
+  if (SERVER_KEYS.includes(key)) {
+    const current = serverView();
+    serverDraft = { ...current, ...(key === "serverMode" ? { mode: v } : { [key]: v }) };
+    render(B.activeTab()?.section || "");
+    return;
+  }
   settings[key] = v; saveSettings();
   if (key === "youtubeInline" && v === false) hooks.disableInlineYouTube?.();
   if (key === "blockTrackers" || key === "doNotTrack") {
@@ -498,7 +521,7 @@ async function act(a, el) {
       toast("Shortcuts restored");
       return $("settingsBody").querySelector("[data-act=resetShortcuts]")?.focus();
     }
-    case "reset": if (await confirmDialog("Reset settings?", "All settings go back to their defaults. Bookmarks, history and extensions are kept.", "Reset")) { resetSettings(); toast("Settings reset"); render(curSection()); } return;
+    case "reset": if (await confirmDialog("Reset settings?", "All settings go back to their defaults. Bookmarks, history and extensions are kept.", "Reset")) { serverDraft = null; resetSettings(); toast("Settings reset"); render(curSection()); } return;
     case "copyApi": return copyText(API);
     case "copyRelayCommand": {
       const session = B.state.session;
@@ -533,19 +556,49 @@ async function act(a, el) {
       return copyText(command);
     }
     case "applyServerConnection": {
-      const mode = settings.serverMode;
-      const api = mode === "local" ? normalizeApiUrl(settings.localServerUrl || "http://localhost:10000") : normalizeApiUrl(settings.customServerUrl);
-      const browser = mode === "local" ? normalizeApiUrl(settings.localBrowserUrl || api) : normalizeApiUrl(settings.customBrowserUrl || api);
+      const view = serverView();
+      const mode = view.mode;
+      // Back to hosted: nothing to probe, and this must always be possible.
+      if (mode === "automatic") {
+        serverDraft = null;
+        settings.serverMode = "automatic";
+        saveSettings({ refresh: false });
+        toast("Using hosted Veyra. Reloading…", { ms: 1400 });
+        setTimeout(() => location.reload(), 250);
+        return;
+      }
+      const api = normalizeApiUrl(mode === "local" ? (view.localServerUrl || "http://localhost:10000") : view.customServerUrl);
+      const browser = normalizeApiUrl(mode === "local" ? (view.localBrowserUrl || api) : (view.customBrowserUrl || api));
       if (!api || !browser) return toast(mode === "local" ? "Enter a valid localhost server URL." : "Enter a valid custom server URL and optional browser lane URL.", { kind: "err" });
       const apiUrl = new URL(api), browserUrl = new URL(browser);
       if (mode === "custom" && (apiUrl.protocol !== "https:" || browserUrl.protocol !== "https:")) return toast("Public custom servers must use HTTPS.", { kind: "err" });
       const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
       if (mode === "local" && (!localHosts.has(apiUrl.hostname) || !localHosts.has(browserUrl.hostname))) return toast("Local mode only accepts localhost URLs.", { kind: "err" });
+      // Check the server before switching. A saved server that cannot answer
+      // used to leave the app on a recovery screen with Settings unreachable,
+      // so a failed check saves nothing and reloads nothing.
+      let healthy = false;
+      try { healthy = await probeApiEndpoint(api, { timeoutMs: mode === "local" ? 4000 : 8000 }); } catch {}
+      if (!healthy) {
+        const proceed = await confirmDialog(
+          "That server is not answering",
+          `Veyra could not reach ${api}/health. Start VeyraServer and check the address and port, then apply again. Switching anyway leaves Veyra on the recovery screen until it answers; ?server=hosted always brings it back.`,
+          "Switch anyway"
+        );
+        if (!proceed) { toast("Nothing changed. Veyra is still using its current server.", { kind: "err" }); return; }
+      }
+      settings.serverMode = mode;
       settings[mode === "local" ? "localServerUrl" : "customServerUrl"] = api;
       settings[mode === "local" ? "localBrowserUrl" : "customBrowserUrl"] = browser;
+      serverDraft = null;
       saveSettings({ refresh: false });
-      toast("Server saved. Reloading Veyra…", { ms: 1800 });
+      toast(healthy ? "Server answered. Reloading Veyra…" : "Server not answering. Reloading anyway…", { ms: 1800 });
       setTimeout(() => location.reload(), 250);
+      return;
+    }
+    case "discardServerDraft": {
+      serverDraft = null;
+      render(curSection());
       return;
     }
     case "applyPlan": {
