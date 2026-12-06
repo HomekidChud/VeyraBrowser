@@ -39,7 +39,13 @@ export function maskRelaySecret(command) {
 
 export function relayStatusText({ code, connected, permanent } = {}) {
   if (!relayCredential(code)) return "";
-  if (connected) return permanent ? "A relay is running; it stays paired until you stop it." : "A relay is running for this session.";
+  // A running relay is not a side channel any more: it is the session's only
+  // exit, so the panel says so instead of implying Veyra still fetches and the
+  // relay only helps when a site refuses.
+  if (connected) {
+    const carried = "every page, file and API call is fetched by that machine, not by Veyra";
+    return permanent ? `A relay is running; it stays paired until you stop it, and ${carried}.` : `A relay is running for this session, and ${carried}.`;
+  }
   return permanent ? "No relay is running yet. This command keeps working until you stop it." : "No relay is running for this session yet.";
 }
 

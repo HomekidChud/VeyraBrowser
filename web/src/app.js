@@ -1375,27 +1375,45 @@ async function serverChromiumAvailable() {
 }
 // Is a relay actually carrying this session right now? Cached briefly so a
 // page load does not ask once per challenge message.
-let relayHealth = { code: "", at: 0, connected: false };
+let relayHealth = { code: "", at: 0, connected: false, mode: "" };
 async function relayConnectedForSession() {
   const code = String(state.session?.relayCode || "");
   const secret = String(state.session?.relaySecret || "");
   if (!code || !secret) return false;
   if (relayHealth.code === code && Date.now() - relayHealth.at < 20000) return relayHealth.connected;
   let connected = false;
+  let mode = "";
   try {
     const status = await api(`/api/relay/status?code=${encodeURIComponent(code)}`, {
       timeoutMs: 4000, headers: { "x-veyra-relay-secret": secret }, noFailover: true
     });
     connected = !!(status && status.connected);
+    mode = String(status?.mode || "");
   } catch { connected = false; }
-  relayHealth = { code, at: Date.now(), connected };
+  relayHealth = { code, at: Date.now(), connected, mode };
   return connected;
+}
+// While the relay is connected it is the session's only exit, so no page may
+// be escalated to the hosted Chromium lane or to a direct load: Veyra's own
+// address and a second engine would undo the reason the relay exists. This is
+// synchronous so lane decisions that run per navigation can consult it.
+function relayOnlyActive() {
+  return relayHealth.connected === true && relayHealth.mode !== "fallback";
 }
 async function routeBrowserRequired(t, url, key, reason) {
   const frame = frameFor(t), load = t.pageLoad;
   const current = () => state.tabs.includes(t) && t.view === "page" && t.url === url
     && t.pageLoad === load && !t.localPage && !t.needsInitialLoad && !isRemote(t) && frameFor(t) === frame;
   if (!current()) return;
+  // A connected relay is the only exit for this session (the server refuses to
+  // fall back to a direct fetch, a VPN exit or hosted Chromium). Escalating the
+  // tab to the browser lane would therefore put the page back on Veyra's
+  // address, which is the one thing the relay exists to avoid.
+  if (relayOnlyActive()) {
+    addLog("info", `${hostOf(url)} asked for the browser lane (${reason || "browser-required"}); your Veyra Relay carries this session, so it stays on FAST_PROXY.`);
+    offerRecovery();
+    return;
+  }
   t.compatFallbackTried ||= new Set();
   if (t.compatFallbackTried.has(key)) return;
   t.compatFallbackTried.add(key);
@@ -2183,13 +2201,17 @@ function resolveStrategy(url) {
   // Proxy. Do not pre-empt a usable Google response or warm it via the crawler.
   if (base.auto && isGoogleWebUrl(url)) return { ...base, crawler: false };
 
-  if (hostNeedsRealBrowser(url) && browserFallbackAllowed()) {
+  // Hosts that need a real browser mostly need it because Veyra's address is
+  // refused; with a relay connected the request leaves from the visitor's own
+  // computer, so the proxy lane is the right one and the browser lane is not
+  // started at all.
+  if (hostNeedsRealBrowser(url) && browserFallbackAllowed() && !relayOnlyActive()) {
     return { key: "combined", proxy: true, crawler: false, browser: true, race: true, auto: true, forceBrowserHost: true };
   }
   if (!base.auto) return base;
 
   const cached = state.capabilityCache.get(hostOf(url));
-  if (cached === "BROWSER_ENGINE" && browserFallbackAllowed()) return { ...base, key: "combined", proxy: true, crawler: true, browser: true, race: true, auto: true };
+  if (cached === "BROWSER_ENGINE" && browserFallbackAllowed() && !relayOnlyActive()) return { ...base, key: "combined", proxy: true, crawler: true, browser: true, race: true, auto: true };
   if (cached === "ACCELERATED_PROXY") return { ...base, accelerate: true };
   return { ...base, probe: !cached };
 }
@@ -4893,12 +4915,10 @@ async function handleMessage(e) {
         && !interceptAccount(u, t.url) && !isRemote(t)) {
       if (keepProxyWithRelay({ relayConnected: await relayConnectedForSession(), reason: "security-challenge" })) {
         addLog("info", `${hostOf(u)} wants a security check; the relay carries it, so Chromium is not started.`);
-        // The proxy cannot solve a check, but the visitor's own browser can.
-        // With a relay connected a direct load uses the same connection.
-        if (challengeDirectEligible({ kind: state.challengeNotice.kind, relayConnected: true, enabled: settings.directOnChallenge !== false })) {
-          dismissChallengeNotice(t.id);
-          loadDirectSite(t, u, { reason: "challenge" });
-        }
+        // The page stays inside Veyra: the relay fetched it from the visitor's
+        // own computer, which is the same path a direct load would take, so
+        // there is nothing a second engine could add. Opening the site directly
+        // stays a manual choice from the notice.
         return;
       }
       t.challengeTried ||= new Set();
