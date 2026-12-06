@@ -12,3 +12,17 @@ export function keepProxyWithRelay({ relayConnected, reason } = {}) {
   if (!relayConnected) return false;
   return /^security-(?:check|challenge)$/.test(String(reason || ""));
 }
+
+/**
+ * May this tab use the hosted Chromium lane?
+ *
+ * No, while a relay carries the session. The browser lane is a separate
+ * deployment, with its own address and its own session store: it cannot see
+ * this browser's relay, so a page it renders was fetched from Veyra's network
+ * again. That is the one thing the relay exists to prevent, and for a site that
+ * refused Veyra the lane produces a page that cannot load at all — the tab sits
+ * on "Starting Chromium…" while the relay's own copy was already fine.
+ */
+export function browserLaneAllowed({ relayConnected } = {}) {
+  return !relayConnected;
+}
