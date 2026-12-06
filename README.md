@@ -24,7 +24,7 @@ The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## API configuration
 
-The browser discovers its API from `web/config/boot.json`. `apiBase` is the primary origin and `apiFallbacks` lists backup VeyraServer origins in priority order. Before loading the gate or app, the shell probes each origin's `/health` endpoint and accepts only JSON from Veyra (`ok: true` and `api: "veyra"` or no `api` field). Render's suspended HTML page, Cloudflare errors, HTTP 5xx responses, and non-Veyra JSON are rejected. If every backend is down, the shell shows a maintenance screen and retries instead of starting against a dead API.
+The browser discovers its API from `web/config/boot.json`. `apiBase` is the primary origin and `apiFallbacks` lists backup VeyraServer origins in priority order. Before loading the gate or app, the shell probes each origin's `/health` endpoint and accepts only JSON from Veyra (`ok: true` and `api: "veyra"` or no `api` field). Render's suspended HTML page, Cloudflare errors, HTTP 5xx responses, and non-Veyra JSON are rejected. If every backend is down, the shell shows a recovery screen that names the origin it tried and offers **Try again** or **Use hosted Veyra**. It never reloads on a timer, so an unreachable server cannot trap the tab.
 
 The `veyra-api` metadata in `web/index.html`, `web/browse/index.html`, and `web/dev/platform/index.html` remains an emergency fallback if `boot.json` cannot be fetched. For local Termux development, serve `web/` on loopback and pass a loopback-only override:
 
@@ -34,6 +34,21 @@ python3 -m http.server 8080 --directory web
 ```
 
 The override is accepted only when the page itself is served from `localhost`, `127.0.0.1`, or `::1`; public deployments use only the explicitly configured `boot.json` origins. Add a new backup host to the CSP in all three HTML entry points and `web/_headers` if it is not already covered by the shared hosting-domain allowlist. See the VeyraServer [failover runbook](https://github.com/HomekidChud/VeyraServer/blob/main/docs/FAILOVER.md) for deployment and shared-MongoDB requirements.
+
+### Choosing a server, and getting back
+
+Settings → System offers three choices: **Hosted Veyra (automatic)**, **My Render / custom server**, and **Local VeyraServer**. A choice is a draft until **Apply and reload**; the dropdown alone no longer changes which server Veyra boots against. Apply probes `/health` first, so a server that does not answer is explained instead of saved. Switching back to Hosted never needs a probe.
+
+Local mode expects a VeyraServer running on this machine (`npm start`, default `http://localhost:10000`). It must answer `/health`, allow this site's origin (`FRONTEND_ORIGIN` on the server), and the browser may ask for local network access — allow it. A local server that is merely stopped now fails in seconds instead of waiting ninety.
+
+If a saved server does not answer, the shell never boots the app, so Settings is unreachable. The recovery screen is the way out: it names the origin, offers **Try again** and **Use hosted Veyra**, and does not reload by itself. The same reset is always available from the address bar:
+
+```
+https://…/web/?server=hosted     # back to hosted Veyra
+https://…/web/?server=reset      # also forget the saved local/custom URLs
+```
+
+Both work before any probe runs, so they survive a broken saved server, a bookmark and the recovery screen.
 
 ### Veyra Search
 
