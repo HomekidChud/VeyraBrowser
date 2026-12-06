@@ -31,10 +31,18 @@ export function veyraLink(input, frontend = FRONTEND_DEFAULT) {
  * Veyra makes for itself rather than inventing a query parameter.
  */
 export function settingsUrl(frontend = FRONTEND_DEFAULT) {
+  const base = normalizeFrontend(frontend) || FRONTEND_DEFAULT;
   try {
-    return new URL("settings", normalizeFrontend(frontend) || FRONTEND_DEFAULT).href;
+    const url = new URL(base);
+    // Routes live at the site root; /browse/ is one of them, so settings must
+    // not nest inside it. A deep link there falls through the host's 404
+    // fallback instead of opening the section.
+    url.pathname = url.pathname.replace(/\/browse\/$/, "/");
+    url.search = "";
+    url.hash = "";
+    return new URL("settings", url).href;
   } catch {
-    return new URL("settings", FRONTEND_DEFAULT).href;
+    return new URL("settings", FRONTEND_DEFAULT.replace(/\/browse\/$/, "/")).href;
   }
 }
 
