@@ -687,10 +687,14 @@ async function openSiteInfo() {
     // The relay status is one round trip that the panel refuses to wait for. It
     // opens at once, and replaces "Checking relay…" with the real answer.
     if (engine.pending) {
-      void Promise.resolve(B.primeRelayHealth?.()).then(() => {
+      const refresh = () => {
         const el = p.querySelector("#popEngine");
         if (el && p.isConnected) el.innerHTML = engineMarkup(B.engineForTab?.(t) || engine);
-      }).catch(() => {});
+      };
+      // Wait for the real answer rather than the short budget a navigation uses;
+      // a timer repeats the check once in case that call was already in flight.
+      void Promise.resolve(B.primeRelayHealth?.(0)).then(refresh).catch(() => {});
+      setTimeout(refresh, 4000);
     }
     if (s) api(`/api/session/${s.id}/cookies?host=${encodeURIComponent(host)}`).then(r => { const el = p.querySelector("#popCookies"); if (el) el.textContent = `${r.cookies.length} in use`; }).catch(() => { const el = p.querySelector("#popCookies"); if (el) el.textContent = "—"; });
     else p.querySelector("#popCookies").textContent = "0";
