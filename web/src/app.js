@@ -4706,7 +4706,7 @@ function relayOverviewMarkup(view, creds, error) {
   const counters = view.counters || {};
   const stats = [
     ["Relay", connected ? "Connected" : "Offline", connected ? "ok" : "err"],
-    ["Engine", view.mode === "required" ? "Relay required" : view.mode === "fallback" ? "Relay on demand" : "Relay first", view.only ? "ok" : ""],
+    ["Engine", view.mode === "required" ? "Relay required" : view.mode === "fallback" ? "Relay on demand" : view.only ? "Relay only" : "Relay first", view.only ? "ok" : ""],
     ["Last seen", view.lastSeenMs == null ? "never" : `${Math.round(view.lastSeenMs / 1000)}s ago`, view.lastSeenMs != null && view.lastSeenMs < 45000 ? "ok" : "warn"],
     ["Uptime", view.upMs ? fmtClock(view.upMs) : "—", ""],
     ["Queue", String(view.queued || 0), view.queued > 40 ? "warn" : "ok"],
