@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import {
   parseChromeManifest, classifyPermissions,
   buildContentScriptShim, buildContentScriptSource, buildExtensionShim, buildUserScriptSource, buildBackgroundWorkerSource,
-  patternMatchesUrl, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS
+  patternMatchesUrl, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS,
+  PACKAGE_LIMITS, packageSizeError
 } from "../web/src/extension-manifest.js";
 import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "../web/src/extension-actions.js";
 
@@ -414,6 +415,12 @@ console.log("Chrome extension tests passed: MV3 + MV2 parsing, permission allow/
 
 // Large-extension support: raised limits and i18n placeholders (Tampermonkey-class packages).
 assert.ok(FOLDER_LIMITS.maxFiles >= 50000 && FOLDER_LIMITS.maxTotalKb >= 4 * 1024 * 1024, "folder limits fit large extensions");
+// A packaged Tampermonkey bundle is ~6 MB. The old single-package cap was
+// 600 KB, so it was rejected even though the folder import accepted it.
+assert.equal(packageSizeError(600001), "", "packages over the old 600 KB cap are accepted");
+assert.equal(packageSizeError(6041008), "", "a Tampermonkey-sized package is accepted");
+assert.ok(PACKAGE_LIMITS.maxBytes >= 8 * 1024 * 1024, "package limit fits Tampermonkey-class bundles");
+assert.match(packageSizeError(PACKAGE_LIMITS.maxBytes + 1), /too large.*16 MB max/, "oversized packages are refused with the real limit");
 {
   const files = { "_locales/en/messages.json": JSON.stringify({ by_name: { message: "by $name$ v$VERSION$", placeholders: { name: { content: "$1" }, version: { content: "$2" } } } }) };
   const ext = parseChromeManifest({ manifest_version: 3, name: "P", version: "1", default_locale: "en", action: {} }, files);
