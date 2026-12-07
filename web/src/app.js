@@ -62,6 +62,7 @@ import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
 import { keepProxyWithRelay, browserLaneAllowed } from "./relay-escalation.js?v=2";
 import { readRelayPairing } from "./relay-pairing.js?v=1";
 import { siteHostKey, shouldLoadDirectly, rememberDirectSite, challengeDirectEligible } from "./direct-site.js?v=1";
+import { initPerplexityPet } from "./perplexity-pet.js?v=1";
 
 const oldBookmarks = load("veyra-bookmarks", []);
 export const state = {
@@ -5303,6 +5304,7 @@ export const B = {
   performanceTabs, parkTab, setPerformanceMode, syncBackgroundDiagnostics, shiftActiveTab, toggleTabPin
 };
 hooks.B = B;
+initPerplexityPet();
 
 function applyStartup(params) {
   if (currentRoute() !== "/browse" || params.get("url") || params.get("q") || location.hash) return;

@@ -24,6 +24,7 @@ const SECTIONS = [
   { id: "performance", label: "Performance", desc: "Boost, stream quality, connection timing and tab parking", icon: "i-gauge" },
   { id: "shortcuts", label: "Keyboard shortcuts", desc: "View and rebind keyboard shortcuts", icon: "i-keyboard" },
   { id: "guides", label: "Video guides", desc: "Short tutorials for Settings, shortcuts and performance", icon: "i-info" },
+  { id: "perplexity", label: "Perplexity pet", desc: "Connect Perplexity to this Veyra session", icon: "i-sparkle" },
   { id: "extensions", label: "Extensions", desc: "Installed and published extensions", icon: "i-puzzle" },
   { id: "vpn", label: "Veyra VPN", desc: "Exit locations and auto-connect", icon: "i-vpn" },
   { id: "system", label: "System and engine", desc: "Page engine, Chromium and timeouts", icon: "i-bolt" },
@@ -36,7 +37,7 @@ const SECTIONS = [
 const SECTION_GROUPS = [
   ["Personalization", ["account", "appearance", "startup", "newtab", "accessibility"]],
   ["Search and privacy", ["search", "privacy", "sessions", "downloads"]],
-  ["Veyra features", ["performance", "shortcuts", "extensions", "vpn", "system", "neural", "guides"]],
+  ["Veyra features", ["performance", "shortcuts", "perplexity", "extensions", "vpn", "system", "neural", "guides"]],
   ["Advanced", ["developer", "admin", "reset", "about"]]
 ];
 
@@ -151,6 +152,12 @@ function shortcutsSection() {
 function guidesSection() {
   return `<section class="s-section" id="s-guides" data-section="guides"><h2>Video guides</h2><p class="muted">Short, silent motion-graphics tutorials. Videos load only when you choose one.</p><div class="guide-list">${GUIDES.map((g, i) => `<article class="guide-card s-row" data-label="${esc(`${g.title} ${g.description}`)}"><div class="guide-meta"><span>Guide ${String(i + 1).padStart(2, "0")}</span><span>${g.time}</span></div><h3>${esc(g.title)}</h3><p>${esc(g.description)}</p><div class="guide-actions"><button type="button" class="btn" data-guide="${g.id}" aria-label="Watch ${esc(g.title)}">Watch video</button><button type="button" class="linkish" data-snav="${g.section}">${esc(g.link)}</button></div><details><summary>Read the steps</summary><ol>${g.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol></details></article>`).join("")}</div></section>`;
 }
+function perplexitySection() {
+  return section("perplexity", "Perplexity pet", "Connect Perplexity to this Veyra session. The pet appears only while a connection link exists.", `
+    <div class="s-row"><div class="s-label"><b>Connection</b><span id="ppStatus">Not connected</span></div><div class="s-ctl"><button type="button" class="btn" id="ppCreate">Create connection link</button><button type="button" class="btn ghost" id="ppDisconnect" hidden>Disconnect</button></div></div>
+    <div class="s-row" style="display:block"><div class="s-label"><b>Connector link</b><span>Add this URL to Perplexity as a connector. Anyone with this link can chat with the pet and control this browser session, so keep it private.</span></div><code id="ppLink" hidden style="display:block;margin-top:8px;padding:10px;background:var(--bg2,#0b0f16);border:1px solid var(--line,#2c3442);border-radius:8px;font-size:12px;word-break:break-all"></code></div>
+  `);
+}
 function extensionsSection() {
   return section("extensions", "Extensions", "", `
     ${row("Manage extensions", "Install CSS from the Veyra Store, review imported extensions, or pin compatible toolbar actions.", `<button class="btn" data-act="openExtensions">Open extensions</button>`)}
@@ -244,7 +251,7 @@ function aboutSection() {
   </div></section>`;
 }
 
-const PARTS = { account: accountSection, appearance: appearanceSection, search: searchSection, startup: startupSection, newtab: newtabSection, privacy: privacySection, sessions: sessionsSection, downloads: downloadsSection, accessibility: a11ySection, performance: () => performanceMarkup(B, settings, esc), shortcuts: shortcutsSection, guides: guidesSection, extensions: extensionsSection, vpn: vpnSection, system: systemSection, neural: neuralSection, developer: developerSection, admin: adminSection, reset: resetSection, about: aboutSection };
+const PARTS = { account: accountSection, appearance: appearanceSection, search: searchSection, startup: startupSection, newtab: newtabSection, privacy: privacySection, sessions: sessionsSection, downloads: downloadsSection, accessibility: a11ySection, performance: () => performanceMarkup(B, settings, esc), shortcuts: shortcutsSection, guides: guidesSection, perplexity: perplexitySection, extensions: extensionsSection, vpn: vpnSection, system: systemSection, neural: neuralSection, developer: developerSection, admin: adminSection, reset: resetSection, about: aboutSection };
 export function visibleSections() { return SECTIONS.filter(s => !s.admin || isAdmin()); }
 export function sectionExists(id) { return visibleSections().some(s => s.id === id); }
 let lastRendered = null;
