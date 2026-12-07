@@ -60,6 +60,7 @@ import { describeError, errorReportText, normalizeErrorCode } from "./error-code
 import { isXnxxVideoPage } from "./video-routing.js?v=1";
 import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
 import { keepProxyWithRelay, browserLaneAllowed, relayRenderDecision } from "./relay-escalation.js?v=3";
+import { engineLabel } from "./engine-label.js?v=1";
 import { readRelayPairing } from "./relay-pairing.js?v=1";
 import { readRelayBridge, sendRelayToLocalBridge } from "./relay-bridge.js?v=1";
 import { siteHostKey, shouldLoadDirectly, rememberDirectSite, challengeDirectEligible } from "./direct-site.js?v=1";
@@ -1412,6 +1413,10 @@ async function relayConnectedForSession({ takeOver = true } = {}) {
     caps = Array.isArray(status?.caps) ? status.caps.map(value => String(value).toLowerCase()) : [];
   } catch { connected = false; }
   relayHealth = { code, at: Date.now(), connected, mode, caps };
+  // The toolbar chip and the site panel both name the engine, and both read the
+  // value that just changed: refresh them so a relay that came up mid-session
+  // stops being described as Fast proxy without waiting for the next navigation.
+  updateIdentity();
   // `takeOver: false` is for a caller that is itself mid-load for a tab: moving
   // that tab would start a second load of the same URL and the two would race.
   if (connected && takeOver) takeOverChromiumTabs();
@@ -1441,6 +1446,52 @@ function relayOnlyActive() {
 // is left on Fast Proxy rather than silently sent to Veyra's hosted Chromium.
 function relayRendersPages() {
   return relayOnlyActive() && (relayHealth.caps || []).includes("render");
+}
+// The relay outlives the browsing session on purpose: the program on the
+// visitor's computer keeps polling, and a signed-in account's relay identity is
+// durable. Only the session object was holding the credentials, so ending a
+// session emptied Settings and the overview and made a perfectly healthy relay
+// look disconnected. Keep what is needed to describe it, and reuse it when the
+// next session starts.
+const RELAY_IDENTITY_KEY = "veyra-relay-identity";
+function rememberRelayCreds(session) {
+  const code = String(session?.relayCode || "");
+  const secret = String(session?.relaySecret || "");
+  if (!code || !secret) return false;
+  save(RELAY_IDENTITY_KEY, { code, secret, permanent: session.relayPermanent === true, at: Date.now() });
+  return true;
+}
+function storedRelayCreds() {
+  const saved = load(RELAY_IDENTITY_KEY, null);
+  return saved && saved.code && saved.secret ? saved : null;
+}
+function forgetStoredRelayCreds() {
+  remove(RELAY_IDENTITY_KEY);
+  return true;
+}
+
+// The session names a relay but its status has not been read yet. The site
+// panel uses this to say "Checking relay…" and then correct itself, instead of
+// claiming "Fast proxy" for a page the relay is about to fetch.
+function relayPending() {
+  const code = String(state.session?.relayCode || "");
+  return !!code && relayHealth.code !== code;
+}
+// Which engine carried this tab, for the site panel and anything else that has
+// to name it in words. One helper so the panel, the toolbar chip and the log
+// cannot drift apart on the answer.
+function engineForTab(t) {
+  if (!t) return { label: "", tone: "", note: "" };
+  return engineLabel({
+    localPage: t.localPage,
+    directSite: !!t.directSite,
+    relayConnected: relayHealth.connected === true,
+    relayMode: relayHealth.mode,
+    renderCapable: relayRendersPages(),
+    browserStreamed: t.browserMode === "BROWSER_ENGINE",
+    failoverReason: t.failoverReason || "",
+    relayPending: relayPending()
+  });
 }
 // A relay that connects while a tab is already on the hosted Chromium lane has
 // to take that tab back. Chromium runs on the browser-lane server, from that
@@ -1890,6 +1941,7 @@ function adoptSession(body, resumed = false) {
   const limit = Number(body.timeLimitMs) || 0;
   state.serverLimitMs = limit;
   state.session = { id: body.sessionId, startedAt: body.createdAt ? Date.parse(body.createdAt) : Date.now(), limitMs: limit, expiresAt: limit ? Date.now() + Number(body.remainingMs ?? limit) : Infinity, ephemeral: INCOGNITO || body.guest === true || !auth.user, relayCode: String(body.relay?.code || ""), relaySecret: String(body.relay?.secret || ""), relayPermanent: body.relay?.permanent === true, relayExpiresAt: body.relay?.expiresAt || null, controller: new AbortController() };
+  if (rememberRelayCreds(state.session)) addLog("info", "Relay credentials kept for the next session: the relay keeps running when this one ends.");
   if (!INCOGNITO && auth.user) { save("veyra-live-session", { id: body.sessionId, startedAt: state.session.startedAt }); rememberTabSession(body.sessionId); claimSessionOwner(body.sessionId); }
   state.lastUserActivity = Date.now(); state.sessionWarned = {};
   addLog("info", `Session ${body.sessionId.slice(0, 8)} ${resumed ? "revisited" : "started"}${limit ? ` (${fmtClock(Number(body.remainingMs ?? limit))} remaining)` : ""}.`);
@@ -1923,6 +1975,7 @@ async function adoptRelayPairing() {
     if (!body?.paired) throw new ApiError("The server did not accept this pairing.", 0, "RELAY_PAIR_FAILED");
     session.relayCode = pairing.code;
     session.relaySecret = pairing.secret;
+    rememberRelayCreds(session);
     relayHealth = { code: "", at: 0, connected: false, mode: "", caps: [] };
     addLog("info", "Pairing link applied: this session uses the relay that is already running.");
     toast("Pairing link applied. This session browses through your relay.", { ms: 6000 });
@@ -2154,6 +2207,7 @@ export async function endSession(reason = "timer") {
     let closeConfirmed = false;
     try { const closed = await api(`/api/session/${encodeURIComponent(s.id)}/close`, { method: "POST", timeoutMs: 5000 }); closeConfirmed = !!closed?.ok; } catch {}
     if (!ephemeral) addLog("info", `Session ${s.id.slice(0, 8)} ended (${reason}).`);
+    if (!ephemeral && storedRelayCreds()) addLog("info", "Your Veyra Relay is still paired and still running; the next session picks it up without a new command.");
     renderTabs(); renderActive({ push: true, replace: true }); tickSession(); hooks.onSessionChanged?.();
     if (reason === "manual") toast(closeConfirmed ? "Session ended; server cleanup confirmed" : "Session closed locally. Server cleanup could not be confirmed.", { kind: closeConfirmed ? "" : "warn", ms: 5000 });
     else if (settings.autoRestartSession && restoreUrls.length) {
@@ -4794,7 +4848,7 @@ function relayOverviewMarkup(view, creds, error) {
         <h2>${connected ? "Your relay is carrying this browser" : "Your relay is not connected"}</h2>
         <p class="muted">${connected
           ? `Every request in this session leaves from your own computer. Relay ${esc(masked)}${view.permanent ? " · permanent identity" : " · session pairing"}${view.plan ? ` · ${esc(view.plan)} plan` : ""}.`
-          : `Nothing is leaving your computer right now. The relay code ${esc(masked)} was issued with this session; start it again and this page fills in on its own.`}</p>
+          : `The relay program is not running on your computer right now, so nothing is leaving it. Your pairing with code ${esc(masked)} was kept${view.permanent ? " and has no session limit" : ""}: start the relay again with the same command and this page fills in on its own.`}</p>
       </div>
       <span class="spacer"></span>
       <button class="btn ghost" id="relayOverviewRefresh">Refresh</button>
@@ -4810,7 +4864,7 @@ function relayOverviewMarkup(view, creds, error) {
 async function renderRelayOverview(tab) {
   const box = $("relayOverviewPanel");
   if (!box) return;
-  const creds = tab.relayCreds || load("veyra-relay-view", null) || (state.session?.relayCode && state.session?.relaySecret ? { code: state.session.relayCode, secret: state.session.relaySecret } : null);
+  const creds = tab.relayCreds || load("veyra-relay-view", null) || (state.session?.relayCode && state.session?.relaySecret ? { code: state.session.relayCode, secret: state.session.relaySecret } : null) || storedRelayCreds();
   if (!creds?.code || !creds?.secret) {
     stopRelayOverviewPolling();
     box.innerHTML = `<div class="empty"><svg><use href="#i-bolt"/></svg><b>No relay to show yet</b><span>Start a session, then copy the relay command from Settings → Veyra VPN → Veyra Relay. The overview opens at veyra://relay-overview/&lt;secret&gt;/&lt;code&gt;.</span><button class="btn primary sm" id="relayOverviewSettings">Open relay settings</button></div>`;
@@ -5585,7 +5639,9 @@ export const B = {
   ensureSession, endSession, sessionRemaining, updateSessionPreferences, startDownload, clearBrowsingData, recordHistory, refreshVpnStatus, connectVpn, disconnectVpn, renderVpnPanel, clearLocalAccountData,
   omniSuggest, classify, goRoute, showLanding, pageCommand, evaluate, prettyPrint, highlightCode, saveBookmarks, saveHistory, getOrCreateFrame, setLoading, toggleSplitScreen, showAccountOptions, showSiteRecovery,
   syncAdminAccess, syncSearchAuth, syncSearchPrivacy, canOpenAdminPanel, groupActiveTab: () => groupTab(activeTab()),
-  performanceTabs, parkTab, setPerformanceMode, syncBackgroundDiagnostics, shiftActiveTab, toggleTabPin
+  performanceTabs, parkTab, setPerformanceMode, syncBackgroundDiagnostics, shiftActiveTab, toggleTabPin,
+  engineForTab, relayPending, primeRelayHealth,
+  rememberRelayCreds, storedRelayCreds, forgetStoredRelayCreds
 };
 hooks.B = B;
 initPerplexityPet();

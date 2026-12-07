@@ -39,7 +39,7 @@ assert.match(appSource, /if \(relayOnlyActive\(\) && hostNeedsRealBrowser\(url\)
   "a must-have-Chromium host renders on the first try instead of loading a dead proxy page");
 assert.match(relaySource, /if \(job && job\.kind === "render"\) return renderPage\(job\);/,
   "the relay program handles a render job");
-assert.match(relaySource, /return BROWSER_MODE && !browserDisabled \? "render" : "";/,
+assert.match(relaySource, /function relayCaps\(\) \{\n(?:.|\n)*?if \(!BROWSER_MODE \|\| browserDisabled\) return "";\n(?:.|\n)*?return "render";/,
   "the relay advertises render only while its browser is usable");
 
 console.log("Relay render checks passed");

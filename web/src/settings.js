@@ -802,9 +802,33 @@ async function renderVpnList() {
   `).join("");
 }
 
+async function storedRelayStatus(stored) {
+  // With no session there is no /api/session/:id/relay to ask, but the relay
+  // itself answers for its own code: a permanent identity keeps working after
+  // the session that issued it ends, and the panel has to show that instead of
+  // claiming the relay went away.
+  try {
+    const status = await api(`/api/relay/status?code=${encodeURIComponent(stored.code)}`, {
+      headers: { "x-veyra-relay-secret": stored.secret }, timeoutMs: 7000, noFailover: true
+    });
+    return {
+      code: stored.code, secret: stored.secret,
+      connected: status?.connected === true,
+      permanent: status?.permanent === true || stored.permanent === true,
+      expiresAt: status?.expiresAt || null
+    };
+  } catch (e) {
+    if (e?.status === 401 || e?.status === 410) { B.forgetStoredRelayCreds?.(); return null; }
+    return { code: stored.code, secret: stored.secret, connected: false, permanent: stored.permanent === true, expiresAt: null };
+  }
+}
+
 async function relayCredentials({ fresh = false } = {}) {
   const session = B.state.session;
-  if (!session?.id) return null;
+  if (!session?.id) {
+    const stored = B.storedRelayCreds?.();
+    return stored ? storedRelayStatus(stored) : null;
+  }
   const cached = session.relayCode && session.relaySecret ? {
     code: String(session.relayCode),
     secret: String(session.relaySecret),
@@ -817,7 +841,7 @@ async function relayCredentials({ fresh = false } = {}) {
   // restarted and lost the identity. The relay command and share link must use
   // a code the server still accepts, so callers that are about to hand one out
   // pass `fresh` and take the server's answer over the cached values.
-  if (cached && !fresh) return cached;
+  if (cached && !fresh) { B.rememberRelayCreds?.(session); return cached; }
   try {
     const r = await api(`/api/session/${session.id}/relay`, { timeoutMs: 8000 });
     if (!r?.code || !r?.secret) return cached;
@@ -826,6 +850,7 @@ async function relayCredentials({ fresh = false } = {}) {
     session.relayConnected = r.connected === true;
     session.relayPermanent = r.permanent === true;
     session.relayExpiresAt = r.expiresAt || null;
+    B.rememberRelayCreds?.(session);
     return { code: session.relayCode, secret: session.relaySecret, connected: session.relayConnected, permanent: session.relayPermanent, expiresAt: session.relayExpiresAt };
   } catch (e) {
     // A gone session cannot back a relay at all, and its cached code is dead:
@@ -844,7 +869,7 @@ async function renderRelayCard() {
   // identity was lost), so what the visitor copies is accepted.
   const creds = await relayCredentials({ fresh: true });
   if (!creds) {
-    el.innerHTML = `<p class="muted small">Relay credentials are issued with each session. ${B.state.session?.id ? "Reload the page to fetch a command." : "Open a session first."}</p>`;
+    el.innerHTML = `<p class="muted small">No relay is paired with this browser yet. Start a session, then copy the command below once — a signed-in relay keeps running when the session ends.</p>`;
     return;
   }
   const command = relayCommand(creds);

@@ -649,6 +649,12 @@ function menuKeys(e) {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); btns[(i + (e.key === "ArrowDown" ? 1 : -1) + btns.length) % btns.length]?.focus(); }
 }
 
+// The Engine row: a pill so a relay names itself in green instead of blending
+// into the value column like another kind of proxy.
+function engineMarkup(engine) {
+  return `<span class="pill ${engine.tone || ""}">${esc(engine.label)}</span>${engine.note ? ` <span class="muted small">${esc(engine.note)}</span>` : ""}`;
+}
+
 function pop(html, anchor, wire) { const p = $("popover"); p.innerHTML = html; openFloating(p, anchor, { align: anchor.getBoundingClientRect().left < innerWidth / 2 ? "left" : "right" }); wire?.(p); }
 
 async function openSiteInfo() {
@@ -664,15 +670,28 @@ async function openSiteInfo() {
     return;
   }
   const host = hostOf(t.url); const s = B.state.session; const secure = /^https:/.test(t.url);
+  // Name the engine that actually carried this page. A connected relay fetches
+  // every document on the session, so calling that tab "Fast proxy" was wrong
+  // and made it look as if the relay had been ignored.
+  const engine = B.engineForTab?.(t) || { label: "Fast proxy", tone: "", note: "" };
+  const relayLane = engine.label === "Veyra Relay";
   pop(`<h4>${esc(host)}</h4><p class="pop-sub">${secure ? "Connection between Veyra and this site is encrypted." : "This site doesn't use HTTPS. Don't enter passwords."}</p>
-    <dl class="kv"><dt>Engine</dt><dd>${t.browserMode === "BROWSER_ENGINE" ? "Chromium (streamed)" : t.failoverReason ? `Fast proxy (limited — ${esc(t.failoverReason)})` : "Fast proxy"}</dd><dt>Session</dt><dd>${s ? `${esc(s.id.slice(0, 8))} · ${fmtClock(B.sessionRemaining())} left` : "none"}</dd><dt>VPN</dt><dd>${B.state.vpn.connected ? esc(B.state.vpn.profile?.name || "connected") : "off"}</dd><dt>Cookies</dt><dd id="popCookies">…</dd></dl>
+    <dl class="kv"><dt>Engine</dt><dd id="popEngine">${engineMarkup(engine)}</dd><dt>Session</dt><dd>${s ? `${esc(s.id.slice(0, 8))} · ${fmtClock(B.sessionRemaining())} left` : "none"}</dd><dt>VPN</dt><dd>${B.state.vpn.connected ? esc(B.state.vpn.profile?.name || "connected") : "off"}</dd><dt>Cookies</dt><dd id="popCookies">…</dd></dl>
     <div class="s-card" style="margin-top:12px"><div class="s-row" style="padding:10px 12px;min-height:0"><div class="s-label"><b>Block trackers</b><span>For this session</span></div><div class="s-ctl"><input type="checkbox" class="switch" id="popTrackers" ${settings.blockTrackers ? "checked" : ""}></div></div></div>
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn ghost sm" id="popClear">Clear cookies</button>${originalSiteUrl(t.url) ? `<button class="btn ghost sm" id="popDirect">Site options</button>` : ""}<button class="btn ghost sm" id="popCopy">Copy URL</button></div>
-    <p class="pop-sub" style="margin-top:10px">Sign-in pages open in secure Chromium. Veyra does not submit sign-in forms through Fast Proxy; if Chromium is unavailable, sign-in is blocked until the Browser Lane is available.</p>`, anchor, p => {
+    <p class="pop-sub" style="margin-top:10px">${relayLane ? "Sign-in pages stay on your Veyra Relay: the form is submitted from your computer, never through Veyra's engine." : "Sign-in pages open in secure Chromium. Veyra does not submit sign-in forms through Fast Proxy; if Chromium is unavailable, sign-in is blocked until the Browser Lane is available."}</p>`, anchor, p => {
     p.querySelector("#popTrackers").onchange = async e => { settings.blockTrackers = e.target.checked; saveSettings(); try { await hooks.updateSessionPreferences?.(); hooks.applyExtensionsToTab?.(t); toast(e.target.checked ? "Trackers blocked. Reload to apply" : "Tracker blocking off", { action: () => B.reload(), actionLabel: "Reload" }); } catch (err) { e.target.checked = !e.target.checked; settings.blockTrackers = e.target.checked; saveSettings(); toast(`Couldn't change tracker blocking: ${err.message}`, { kind: "err" }); } };
     p.querySelector("#popClear").onclick = async () => { if (!s) return; try { const first = await api(`/api/session/${s.id}/cookies?domain=${encodeURIComponent(host.replace(/^www\./, ""))}`, { method: "DELETE" }); const second = host === host.replace(/^www\./, "") ? { deleted: 0 } : await api(`/api/session/${s.id}/cookies?domain=${encodeURIComponent(host)}`, { method: "DELETE" }); toast(`Cleared ${(first?.deleted || 0) + (second?.deleted || 0)} cookies`); closeFloating(); } catch (err) { toast(`Couldn't clear cookies: ${err.message}`, { kind: "err" }); } };
     p.querySelector("#popDirect")?.addEventListener("click", () => { closeFloating(); B.showSiteRecovery(t); });
     p.querySelector("#popCopy").onclick = () => { copyText(t.url); closeFloating(); };
+    // The relay status is one round trip that the panel refuses to wait for. It
+    // opens at once, and replaces "Checking relay…" with the real answer.
+    if (engine.pending) {
+      void Promise.resolve(B.primeRelayHealth?.()).then(() => {
+        const el = p.querySelector("#popEngine");
+        if (el && p.isConnected) el.innerHTML = engineMarkup(B.engineForTab?.(t) || engine);
+      }).catch(() => {});
+    }
     if (s) api(`/api/session/${s.id}/cookies?host=${encodeURIComponent(host)}`).then(r => { const el = p.querySelector("#popCookies"); if (el) el.textContent = `${r.cookies.length} in use`; }).catch(() => { const el = p.querySelector("#popCookies"); if (el) el.textContent = "—"; });
     else p.querySelector("#popCookies").textContent = "0";
   });
