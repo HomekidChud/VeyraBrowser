@@ -463,6 +463,16 @@ export function buildContentScriptShim(ext) {
   //      no other end connected) ----
   var listeners = new Set();
   var lastError = null;
+  // Content scripts inside the proxy frame can reach the extension background
+  // worker through the Veyra host: post to the parent, host forwards to the
+  // worker's runtime.onMessage, host injects the reply back here.
+  var CS = (globalThis.__veyraCS = globalThis.__veyraCS || { seq: 0, pending: {} });
+  if (!CS.reply) CS.reply = function (seq, res) { var p = CS.pending[seq]; if (!p) return; delete CS.pending[seq]; p(res || {}); };
+  var canBridge = false;
+  try { canBridge = typeof window !== "undefined" && !!window.parent && window.parent !== window; } catch (e) { canBridge = false; }
+  function hostSend(seq, msg) {
+    try { window.parent.postMessage({ type: "veyra:dt-event", event: "ext.contentMessage", data: { ext: EXT_ID, seq: seq, message: msg, url: here() } }, "*"); return true; } catch (e) { return false; }
+  }
   var BUS = "__veyraChromeExtBus";
   var bus = (globalThis[BUS] = globalThis[BUS] || new Map());
   var pageListeners = bus.get(EXT_ID) || new Set();
@@ -499,6 +509,22 @@ export function buildContentScriptShim(ext) {
       }
       for (var i = args.length - 1; i >= 1; i--) if (typeof args[i] === "function") { cb = args[i]; break; }
       lastError = null;
+      if (canBridge) {
+        var seq = ++CS.seq;
+        var pending = new Promise(function (resolve) { CS.pending[seq] = resolve; });
+        if (!hostSend(seq, msg)) delete CS.pending[seq];
+        else {
+          var settle = function (res) {
+            if (res && res.noReceiver) {
+              lastError = { message: "Could not establish connection. Receiving end does not exist." };
+              return undefined;
+            }
+            return res ? res.response : undefined;
+          };
+          if (cb) { pending.then(function (res) { try { cb(settle(res)); } catch (e) {} }); return undefined; }
+          return pending.then(settle);
+        }
+      }
       var targets = Array.from(pageListeners);
       if (!targets.length) {
         lastError = { message: "Could not establish connection. Receiving end does not exist." };
@@ -573,15 +599,9 @@ export function buildContentScriptShim(ext) {
  * (document_start/document_end/document_idle) is respected whenever the
  * DevTools-bridge injection point allows it.
  */
-export function buildContentScriptSource(ext) {
-  const css = String(ext.css || "");
-  const parts = [buildContentScriptShim(ext)];
-  if (css.trim()) parts.push(`GM_addStyle(${JSON.stringify(css)});`);
-  for (const entry of arr(ext.contentScripts)) {
-    const code = arr(entry.js).join("\n;\n");
-    if (!code.trim()) continue;
-    parts.push(`(async function () {
-  var runAt = ${JSON.stringify(entry.runAt || "document_idle")};
+function contentScriptRunner(ext, code, runAt) {
+  return `(async function () {
+  var runAt = ${JSON.stringify(runAt || "document_idle")};
   await new Promise(function (resolve) {
     var state = document.readyState;
     if (runAt === "document_start" || state === "interactive" || state === "complete") return resolve();
@@ -594,9 +614,24 @@ export function buildContentScriptSource(ext) {
   try {
 ${code}
   } catch (e) { try { console.error('[chrome shim ${JSON.stringify(ext.id)}] content script failed:', e); } catch (e2) {} }
-})();`);
+})();`;
+}
+
+export function buildContentScriptSource(ext) {
+  const css = String(ext.css || "");
+  const parts = [buildContentScriptShim(ext)];
+  if (css.trim()) parts.push(`GM_addStyle(${JSON.stringify(css)});`);
+  for (const entry of arr(ext.contentScripts)) {
+    const code = arr(entry.js).join("\n;\n");
+    if (!code.trim()) continue;
+    parts.push(contentScriptRunner(ext, code, entry.runAt));
   }
   return parts.join("\n\n");
+}
+
+/** Source for one dynamically registered chrome.scripting content script. */
+export function buildRegisteredContentScriptSource(ext, code, runAt) {
+  return `${buildContentScriptShim(ext)}\n\n${contentScriptRunner(ext, String(code || ""), runAt)}`;
 }
 
 export function buildExtensionShim(ext) {
@@ -1040,7 +1075,7 @@ export function buildExtensionShim(ext) {
       var respond = function (response) { if (answered) return; answered = true; self.postMessage({ __veyraSendResponse: m.__veyraMessage, response: response }); };
       listeners.forEach(function (fn) {
         try {
-          var ret = fn(m.message, { id: EXT_ID }, respond);
+          var ret = fn(m.message, m.sender || { id: EXT_ID }, respond);
           if (ret === true) waiting = true;
           else if (ret && typeof ret.then === "function") { waiting = true; ret.then(respond, function () { respond(undefined); }); }
         } catch (e) {}
