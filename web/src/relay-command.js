@@ -23,7 +23,12 @@ export function relayCommand({ code, secret, scriptUrl = RELAY_SCRIPT_URL, platf
   const safeSecret = relayCredential(secret);
   if (!safeCode || !safeSecret) return "";
   if (platform === "win") {
-    return `curl.exe -fsSL "${scriptUrl}" -o veyra-relay.js; node veyra-relay.js --code ${safeCode} --secret ${safeSecret}`;
+    // curl.exe only ships with recent Windows builds and is not guaranteed to be
+    // on PATH, so a Windows visitor who copied this hit "curl is not recognized".
+    // PowerShell is present on every supported Windows, and its built-in
+    // downloader needs nothing installed. Quoting stays simple because the URL
+    // has no single quote and the credentials are base64url.
+    return `powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing '${scriptUrl}' -OutFile veyra-relay.js; node veyra-relay.js --code ${safeCode} --secret ${safeSecret}"`;
   }
   // Termux is the only shell an Android phone offers, and it starts without
   // Node. The script holds its own wake lock, so nothing else is needed; the

@@ -10,8 +10,12 @@ assert.ok(unix.includes(`--code ${code}`), "the code is in the command");
 assert.equal(unix, `curl -fsSL ${RELAY_SCRIPT_URL} | node - --code ${code} --secret ${secret}`);
 
 const win = relayCommand({ code, secret, platform: "win" });
-assert.match(win, /^curl\.exe -fsSL "https/);
-assert.match(win, /; node veyra-relay\.js --code AbCdEfGhIjKl --secret s3cr3t_s3cr3t_s3cr3t$/);
+// Windows must not depend on curl.exe being installed: it is missing on older
+// builds and on machines where it is not on PATH, and the command then failed
+// with "curl is not recognized". PowerShell is always there and downloads too.
+assert.match(win, /^powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing 'https/);
+assert.match(win, / -OutFile veyra-relay\.js; node veyra-relay\.js --code AbCdEfGhIjKl --secret s3cr3t_s3cr3t_s3cr3t"$/);
+assert.ok(!/curl/.test(win), "the Windows command never needs curl");
 
 // Termux starts without Node, so the phone line installs it only when it is
 // missing and keeps the script on disk for the next run.

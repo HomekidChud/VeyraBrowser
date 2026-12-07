@@ -901,7 +901,7 @@ node veyra-node.js --print-json   # Print Veyra import JSON and exit</pre>
 
         <div style="background:#1a1d24;border:1px solid #2a2e36;border-radius:12px;padding:20px;margin-bottom:20px">
           <h3 style="font-size:15px;margin:0 0 8px">Find your public IP</h3>
-          <pre style="margin:0;font-size:12px;color:#aab5c4">curl ifconfig.me</pre>
+          <p style="margin:0;font-size:13px;color:#aab5c4;line-height:1.5">Open <a href="https://ifconfig.me" target="_blank" rel="noopener" style="color:#7cc4ff">ifconfig.me</a> in this machine's browser. No command is needed, so it works whether or not curl is installed.</p>
         </div>
 
         <div style="display:flex;gap:8px;justify-content:flex-end">
