@@ -49,5 +49,7 @@ assert.match(launcher, /share-link\.txt/, "saves the share link next to the conf
 
 assert.match(relayCommand, /export const RELAY_WINDOWS_URL = "https:\/\/homekidchud\.github\.io\/VeyraBrowser\/downloads\/VeyraRelay-Windows\.zip"/);
 assert.match(settings, /Download for Windows/, "the relay card offers the Windows download");
+assert.match(settings, /data-act="copyRelayShareLink"/, "the relay card can copy the share link");
+assert.match(settings, /\/relay#code=/, "the share link uses the relay pairing route");
 
 console.log("relay-windows-package: download, autostart and wiring checks passed");

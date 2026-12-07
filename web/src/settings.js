@@ -556,6 +556,16 @@ async function act(a, el) {
       if (!command) return toast("Start a new session for a relay command", { kind: "err" });
       return copyText(command);
     }
+    case "copyRelayShareLink": {
+      // The same share (pairing) link the relay prints: opening it on another
+      // computer pairs a relay for this session without copying the code by hand.
+      const session = B.state.session;
+      const code = String(session?.relayCode || "");
+      const secret = String(session?.relaySecret || "");
+      if (!code || !secret) return toast("Start a new session for a share link", { kind: "err" });
+      const server = String(API).replace(/\/+$/, "");
+      return copyText(`${server}/relay#code=${encodeURIComponent(code)}&secret=${encodeURIComponent(secret)}`);
+    }
     case "copyRelayCommandTermux": {
       const session = B.state.session;
       const command = relayCommand({ code: session?.relayCode, secret: session?.relaySecret, platform: "termux" });
@@ -818,6 +828,7 @@ async function renderRelayCard() {
       <button class="btn primary sm" data-act="copyRelayCommand">Copy command</button>
       <button class="btn ghost sm" data-act="copyRelayCommandWindows">Copy for Windows</button>
       <button class="btn ghost sm" data-act="copyRelayCommandTermux">Copy for Android (Termux)</button>
+      <button class="btn ghost sm" data-act="copyRelayShareLink">Copy share link</button>
       <a class="btn ghost sm" href="${esc(RELAY_SCRIPT_URL)}" target="_blank" rel="noopener" download>Download script</a>
       <a class="btn ghost sm" href="${esc(RELAY_WINDOWS_URL)}" target="_blank" rel="noopener" download>Download for Windows</a>
       ${creds.permanent ? `<button class="btn danger sm" data-act="revokeRelay">Turn off relay</button>` : ""}
