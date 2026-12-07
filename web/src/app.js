@@ -98,6 +98,7 @@ const INTERNAL = {
   platform: { title: "Developer platform", icon: "i-platform", path: "/dev/platform" },
   admin: { title: "Admin panel", icon: "i-shield", path: "/admin/", admin: true },
   cast: { title: "Device Cast", icon: "i-globe", path: "/cast" },
+  "relay-overview": { title: "Relay overview", icon: "i-bolt", path: "/relay-overview" },
   internet: { title: "Internet", icon: "i-vpn", path: "/internet" }
 };
 const ephemeralSession = () => INCOGNITO || !auth.user || !!state.session?.ephemeral;
@@ -732,7 +733,7 @@ function applyRoute({ startup = false } = {}) {
   if ((route === "/browse" && location.hash === "#console-lab") || route === "/console-labs") return openInternal("console-lab", { push: false });
   if (location.hash === "#console" && !/^\/admin(?:\/|$)/.test(route)) return openInternal("console", { push: false });
   const [, first, second, third] = route.split("/");
-  const view = first === "dev" && second === "platform" ? "platform" : { browse: "newtab", search: "search", calculator: "calculator", downloads: "downloads", history: "history", extensions: "extensions", settings: "settings", vpn: "vpn", dev: "dev", admin: "admin", console: "console", resources: "resources", links: "links", cast: "cast", internet: "internet" }[first];
+  const view = first === "dev" && second === "platform" ? "platform" : { browse: "newtab", search: "search", calculator: "calculator", downloads: "downloads", history: "history", extensions: "extensions", settings: "settings", vpn: "vpn", dev: "dev", admin: "admin", console: "console", resources: "resources", links: "links", cast: "cast", internet: "internet", "relay-overview": "relay-overview" }[first];
   if (!view) {
 
     const fallback = routeUrl("/browse");
@@ -779,7 +780,7 @@ function applyRoute({ startup = false } = {}) {
 }
 window.addEventListener("popstate", () => applyRoute());
 
-export function openInternal(view, { tab = null, push = true, section = "", calc = "" } = {}) {
+export function openInternal(view, { tab = null, push = true, section = "", calc = "", relay = null } = {}) {
   if (INCOGNITO && view === "cast") {
     toast("Device Cast is disabled in incognito.", { kind: "warn" });
     if (currentRoute() === "/cast") history.replaceState({}, "", routeUrl("/browse") + "?incognito=1");
@@ -803,6 +804,13 @@ export function openInternal(view, { tab = null, push = true, section = "", calc
   else if (t.view === "cast" && view !== "cast") hooks.cleanupCast?.();
   t.view = view; t.section = view === "settings" ? String(section || "") : section || ""; t.title = INTERNAL[view].title; t.url = ""; t.favicon = ""; t.loading = false; t.browserMode = "FAST_PROXY"; t.browserSessionId = "";
   if (view === "calculator" && calc) t.calcExpression = calc;
+  // The relay overview keeps its credentials on the tab (and in this browser
+  // scope) so a reload of /relay-overview still shows the same relay instead of
+  // asking for a code that the visitor already typed once.
+  if (view === "relay-overview") {
+    if (relay?.code && relay?.secret) { t.relayCreds = { ...relay }; save("veyra-relay-view", t.relayCreds); }
+    else t.relayCreds = load("veyra-relay-view", null);
+  }
   pushTabHistory(t, `veyra:${view}${section ? "/" + section : ""}`);
   renderTabs(); renderActive({ push });
 }
@@ -940,11 +948,13 @@ export function renderActive({ push = true, replace = false } = {}) {
     newtab: () => hooks.renderNewTab?.(), search: () => t.searchPrivacyStale ? void runSearch(t.searchQuery, 0, { tab: t }) : renderSearch(), calculator: () => renderCalculator(),
     downloads: renderDownloads, history: renderHistory, extensions: () => hooks.renderExtensions?.(), settings: () => hooks.renderSettings?.(t.section),
     vpn: renderVpnPanel, resources: renderResources, links: renderLinks, console: renderConsole, dev: renderDev, platform: renderPlatform, admin: () => renderAdminEntry(t), "console-lab": renderConsoleLabEntry,
-    cast: () => ensureCastModule().then(() => hooks.renderCast?.()), internet: () => ensureCastModule().then(() => hooks.renderInternet?.())
+    cast: () => ensureCastModule().then(() => hooks.renderCast?.()), internet: () => ensureCastModule().then(() => hooks.renderInternet?.()),
+    "relay-overview": () => renderRelayOverview(t)
   }[t.view]; r?.();
   if (t.view !== "console-lab" && !state.tabs.some(tab => tab.view === "console-lab")) $("view-console-lab")?.replaceChildren();
   if (t.view !== "dev") clearInterval(state.devTimer);
   if (t.view !== "admin") clearInterval(state.adminTimer);
+  if (t.view !== "relay-overview") stopRelayOverviewPolling();
   if (!$("findBar").classList.contains("hidden") && t.view !== "page") closeFind();
   $("readerView").classList.toggle("hidden", !(t.view === "page" && t.readerOpen));
   hooks.renderSidePanel?.(t);
@@ -2015,7 +2025,19 @@ async function revisitSavedSession() {
 export async function updateSessionPreferences({ silent = false } = {}) {
   const session = state.session;
   if (!session) return { pending: true };
-  const requested = { blockTrackers: !!settings.blockTrackers, doNotTrack: !!settings.doNotTrack };
+  // The page engine travels with the session so the server knows whether this
+  // visitor wants every request pinned to their relay (nothing escalates to the
+  // hosted lanes) or is happy for the relay to be used when it is connected.
+  const engine = String(settings.pageEngine || "relay");
+  const requested = {
+    blockTrackers: !!settings.blockTrackers, doNotTrack: !!settings.doNotTrack,
+    pageEngine: ["relay", "proxy", "browser", "auto"].includes(engine) ? engine : "auto"
+  };
+  // Only an explicit Relay or Chromium choice changes the relay policy: sending
+  // `relayOnly: false` for "proxy" or "auto" would read as an opt-out and stop
+  // the relay carrying a session that still wants it.
+  if (engine === "relay") requested.relayOnly = true;
+  else if (engine === "browser") requested.relayOnly = false;
   const result = await api(`/api/session/${session.id}/prefs`, { json: requested });
   if (!silent && typeof result?.prefs?.doNotTrack !== "boolean") toast("This server has not acknowledged Do Not Track yet; the preference is saved and will apply when supported.", { kind: "warn", ms: 6500 });
   return result;
@@ -2111,6 +2133,10 @@ export async function endSession(reason = "timer") {
   } finally { state.sessionEnding = false; }
 }
 hooks.onSessionExpired = reason => { if (state.session) endSession(reason); };
+// Settings opens the relay overview with the code and secret it just fetched,
+// and the address bar can do the same with veyra://relay-overview/<secret>/<code>.
+hooks.openRelayOverview = (secret, code) => openInternal("relay-overview", { relay: { secret: String(secret || ""), code: String(code || "") } });
+hooks.openInternal = (view, options = {}) => openInternal(view, options);
 
 hooks.currentSessionId = () => state.session?.id || "";
 hooks.onSessionRenewed = expiresAt => {
@@ -2121,11 +2147,21 @@ hooks.onSessionRenewed = expiresAt => {
   addLog("info", `Session renewed — new expiry ${new Date(expiresAt).toLocaleTimeString()}`);
 };
 
+const safeDecode = value => { try { return decodeURIComponent(String(value || "")); } catch { return String(value || ""); } };
 function looksLikeCalc(v) { return /[0-9]/.test(v) && /[+\-*/%^()]/.test(v) && /^[\d\s+\-*/%^().,]+$/.test(v); }
 export function classify(input) {
   const v = String(input || "").trim(); if (!v) return null;
   const source = parseSourceUri(v);
   if (source) { const resolved = resolveSourceUri(v, API); return resolved ? { kind: "source", uri: resolved.uri, url: resolved.url } : { kind: "unsupported", value: v }; }
+  // veyra://relay-overview/<secret>/<code> is the live view of one relay. The
+  // secret is part of the address because the overview is the relay's own
+  // console: only the person holding the pairing command may watch it, and the
+  // server authenticates the pair exactly as it does for the relay program.
+  const relayView = v.match(/^veyra:\/\/relay-overview\/([^\s/?#]+)\/([^\s/?#]+)/i);
+  if (relayView) {
+    return { kind: "internal", view: "relay-overview", section: "", relay: { secret: safeDecode(relayView[1]), code: safeDecode(relayView[2]) } };
+  }
+  if (/^veyra:\/\/relay-overview\/?(?:[?#].*)?$/i.test(v)) return { kind: "internal", view: "relay-overview", section: "" };
   const internal = v.match(/^veyra:\/\/([a-z-]+)(?:\/([a-z-]+))?/i);
   if (internal) {
     const name = internal[1].toLowerCase(), view = name === "console-labs" ? "console-lab" : name;
@@ -2154,7 +2190,7 @@ export async function go(input, { tab = null, push = true, newTab: inNew = false
     return navigate(r.url, { tab, push, activate, displayUrl: r.uri });
   }
   if (inNew) { if (interceptAccount(r.url, activeTab()?.url)) updateAddress(); else newTab({ url: input }); return; }
-  if (r.kind === "internal") { openInternal(r.view, { tab, section: r.section, push }); return; }
+  if (r.kind === "internal") { openInternal(r.view, { tab, section: r.section, push, relay: r.relay }); return; }
   if (r.kind === "unsupported") { toast("Veyra only opens http and https addresses", { kind: "warn" }); return; }
   if (r.kind === "calc") { openInternal("calculator", { tab, calc: r.expression, push }); return; }
   if (r.kind === "search") {
@@ -2202,7 +2238,39 @@ async function ensureBrowserLaneSession(tab, url) {
 }
 const laneHosts = new Set();
 const leanFor = url => state.server.leanMode && !laneHosts.has(hostOf(url));
+
+// The page engine is the visitor's single answer to "which engine loads my
+// pages": Relay (their own computer), Fast proxy (Veyra's address), Chromium
+// (the hosted browser lane) or Automatic. It is separate from `runtime`, which
+// only says how the chosen engine is driven.
+const PAGE_ENGINES = ["relay", "proxy", "browser", "auto"];
+function pageEngine() {
+  const engine = String(settings.pageEngine || "relay");
+  return PAGE_ENGINES.includes(engine) ? engine : "auto";
+}
+// A relay that is connected is this session's exit, whatever the engine says:
+// the same rule the server enforces in relay-only mode. The exception is an
+// explicit Chromium choice made while no relay is running.
+function relayPinned() { return relayOnlyActive(); }
+// Is the relay able to render a page that the hosted lane would otherwise be
+// started for? Yes whenever it is connected: the relay solves challenges with
+// the visitor's own browser, which is stronger than the hosted lane and keeps
+// traffic on their address.
+function relayCanRender() { return relayPinned(); }
+const relayOfflineNotice = new Set();
+function noteRelayEngineOffline(url) {
+  const host = hostOf(url);
+  if (!host || relayOfflineNotice.has(host)) return;
+  relayOfflineNotice.add(host);
+  addLog("warn", `The Relay engine is selected but no relay is connected, so ${host} loads through Veyra. Start the relay from Settings → Veyra VPN to use your own connection.`);
+}
+const RELAY_LANE = { key: "relay", proxy: true, crawler: false, browser: false, race: false, relay: true };
 async function capability(url) {
+  const engine = pageEngine();
+  // Relay and Fast proxy both render on the proxy lane, and a connected relay
+  // makes every engine the proxy lane, so nothing here should ask the browser
+  // lane whether Chromium is "needed".
+  if (engine === "relay" || engine === "proxy" || relayPinned()) return "FAST_PROXY";
   if (settings.runtime === "proxy") return "FAST_PROXY";
   if (settings.runtime === "crawler") return "FAST_PROXY";
 
@@ -2239,6 +2307,15 @@ async function capability(url) {
 }
 function desiredStrategy(url) {
   const r = String(settings.runtime || "auto");
+  const engine = pageEngine();
+  // A running relay comes first: every request has to leave from the visitor's
+  // own computer, so no engine may quietly open the hosted Chromium lane.
+  if (relayPinned()) return { ...RELAY_LANE };
+  // The Relay engine with no relay running is not a reason to break browsing:
+  // fall through to the automatic lanes, and say why in the log once per host.
+  if (engine === "relay") noteRelayEngineOffline(url);
+  if (engine === "browser") return { key: "browser", proxy: false, crawler: false, browser: true, race: false };
+  if (engine === "proxy") return { key: "proxy", proxy: true, crawler: false, browser: false, race: false };
 
   const degraded = CHROMIUM_TRY_DISABLED && (r === "browser" || r === "combined");
   if (degraded) return { key: "auto", proxy: true, crawler: true, browser: false, race: false, auto: true };
@@ -2276,9 +2353,6 @@ function hostNeedsRealBrowser(url) {
   } catch {}
   return false;
 }
-function isCheckThenProxyHost(url) {
-  try { return /(^|\.)poxel\.io$/i.test(new URL(url).hostname); } catch { return false; }
-}
 function inlineYouTubeAllowed() {
   return mediaDirectAllowed() && settings.youtubeInline !== false;
 }
@@ -2300,6 +2374,13 @@ function localPageKind(url, youtubeAllowed = true, tiktokAllowed = false) {
 function resolveStrategy(url) {
   const base = desiredStrategy(url);
 
+  // The relay lane is final: a host that usually needs a real browser still
+  // loads through the relay, because the relay itself drives the visitor's own
+  // browser when a challenge has to be solved. Escalating from here would put
+  // the page back on Veyra's address, which is the one thing the relay exists
+  // to avoid.
+  if (base.relay) return base;
+
   if (isYouTubeUrl(url)) {
     return { key: "browser", proxy: false, crawler: false, browser: true, race: false, forceBrowserHost: true };
   }
@@ -2312,13 +2393,13 @@ function resolveStrategy(url) {
   // refused; with a relay connected the request leaves from the visitor's own
   // computer, so the proxy lane is the right one and the browser lane is not
   // started at all.
-  if (hostNeedsRealBrowser(url) && browserFallbackAllowed() && !relayOnlyActive()) {
+  if (hostNeedsRealBrowser(url) && browserFallbackAllowed() && !relayCanRender()) {
     return { key: "combined", proxy: true, crawler: false, browser: true, race: true, auto: true, forceBrowserHost: true };
   }
   if (!base.auto) return base;
 
   const cached = state.capabilityCache.get(hostOf(url));
-  if (cached === "BROWSER_ENGINE" && browserFallbackAllowed() && !relayOnlyActive()) return { ...base, key: "combined", proxy: true, crawler: true, browser: true, race: true, auto: true };
+  if (cached === "BROWSER_ENGINE" && browserFallbackAllowed() && !relayCanRender()) return { ...base, key: "combined", proxy: true, crawler: true, browser: true, race: true, auto: true };
   if (cached === "ACCELERATED_PROXY") return { ...base, accelerate: true };
   return { ...base, probe: !cached };
 }
@@ -2358,7 +2439,9 @@ function armCrawler(t) {
 }
 function openCrawl(t, url, session, enabled = true) {
   if (!enabled || ephemeralSession() || state.session !== session) return Promise.resolve(null);
-  const engineMode = t.loadStrategy || settings.runtime || "auto";
+  // "relay" is a lane, not an engine the crawler knows: the work still goes
+  // through the proxy pipeline, so the server is told "proxy".
+  const engineMode = (t.loadStrategy === "relay" ? "proxy" : t.loadStrategy) || settings.runtime || "auto";
   const token = {}; t.crawlToken = token;
   return api("/api/open", { json: { url, sessionId: session.id, engineMode } }).then(b => {
     if (!state.tabs.includes(t) || t.url !== url || t.crawlToken !== token) { if (b?.jobId) stopJob(b.jobId); return null; }
@@ -2999,31 +3082,18 @@ async function refreshRemote(t, loop = false) {
       addLog("info", "Google session validated in Chromium; returning to FAST_PROXY.");
       return;
     }
-    if (isCheckThenProxyHost(t.url) && t.browserSessionId && !t.checkProxyHandoff && s.status === "NORMAL") {
-      // poxel.io needs real Chromium for its bot/verification checks, but its
-      // ordinary document and media should stay on Fast Proxy. Keep the lane
-      // session alive so its verified cookies are available to /api/view.
-      t.checkProxyHandoff = true;
-      const browserId = t.browserSessionId;
-      t.browserSessionId = "";
-      t.browserMode = "FAST_PROXY";
-      t.browserStatus = "CHECK_COMPLETE_PROXY";
-      clearTimeout(t.browserPoll);
-      if (displayedRemote === browserId) clearRemoteSurface();
-      const frame = getOrCreateFrame(t);
-      frame.removeAttribute("srcdoc");
-      frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-      frame.setAttribute("allow", "autoplay; encrypted-media; fullscreen; picture-in-picture; gamepad");
-      setFrameSrc(frame, tabProxyUrl(t, t.url, "view", t.sessionId), t);
-      t.renderWinner = "proxy";
-      t.loading = false;
-      if (activeTab() === t) { showFrameForTab(t); setLoading(false); }
-      api(`/api/browser/session/${encodeURIComponent(browserId)}`, { method: "DELETE", timeoutMs: 5000, proxySessionId: t.browserLaneSessionId || t.sessionId }).catch(() => {});
-      // The check is behind us; a notice raised for an earlier challenge in
-      // this tab must not sit over the verified page claiming it is still
-      // verifying (poxel.io kept that banner while its own loader ran).
+    // A page that settled on the browser lane must look settled. The proxy copy
+    // of a challenged site used to hand poxel.io back to Fast Proxy the moment
+    // Chromium finished verifying it, which threw away the only surface that
+    // had actually rendered the game: the proxy copy re-hit the challenge,
+    // stopped around 93% of its assets and left the tab claiming
+    // VEYRA_ERR_SECURITY_CHECK over a page that was no longer being checked.
+    // The verified surface now stays, and the stale code and banner go with it.
+    if (t.browserSessionId && s.status === "NORMAL" && (t.errorCode || state.challengeNotice?.tabId === t.id)) {
+      t.errorCode = ""; t.errorReport = "";
       if (state.challengeNotice?.tabId === t.id) dismissChallengeNotice(t.id);
-      addLog("info", `Chromium verification completed for ${hostOf(t.url)}; continuing through FAST_PROXY.`);
+      t.loading = false;
+      if (activeTab() === t) { setLoading(false); updateIdentity(); }
     }
     if (activeTab() === t && t.view === "page") {
       setLoading(false);
@@ -4601,6 +4671,120 @@ async function renderVpnPanel() {
   render(result);
 }
 export { renderVpnPanel };
+
+// ── relay overview ──────────────────────────────────────────────────────────
+// The relay runs on somebody else's computer, which is exactly why it is hard
+// to trust: a page that loads slowly or a challenge that never clears says
+// nothing about what the relay is doing. This view answers that directly — the
+// connection, the queue, the hosts being fetched and the newest requests — and
+// it is addressed by the relay's own secret so it can only be opened by the
+// person holding the pairing command.
+let relayOverviewTimer = 0;
+let relayOverviewBusy = false;
+function stopRelayOverviewPolling() { clearInterval(relayOverviewTimer); relayOverviewTimer = 0; }
+
+async function fetchRelayOverview(creds) {
+  return api(`/api/relay/overview?code=${encodeURIComponent(creds.code)}`, {
+    headers: { "x-veyra-relay-secret": creds.secret }, timeoutMs: 8000, noFailover: true
+  });
+}
+
+function relayStatusClass(entry) {
+  if (entry.error) return "err";
+  if (entry.status >= 200 && entry.status < 400) return "ok";
+  if (entry.status === 403 || entry.status === 429 || entry.status === 503) return "err";
+  return "warn";
+}
+
+function relayOverviewMarkup(view, creds, error) {
+  if (error) {
+    return `<div class="empty"><svg><use href="#i-bolt"/></svg><b>The relay did not answer</b><span>${esc(error)}</span>
+      <button class="btn ghost sm" id="relayOverviewRetry">Try again</button></div>
+      <p class="muted small">The overview uses the code and secret issued with this session's relay. If the relay was stopped, start it again from Settings → Veyra VPN → Veyra Relay and reopen this page.</p>`;
+  }
+  const connected = !!view.connected;
+  const counters = view.counters || {};
+  const stats = [
+    ["Relay", connected ? "Connected" : "Offline", connected ? "ok" : "err"],
+    ["Engine", view.mode === "required" ? "Relay required" : view.mode === "fallback" ? "Relay on demand" : "Relay first", view.only ? "ok" : ""],
+    ["Last seen", view.lastSeenMs == null ? "never" : `${Math.round(view.lastSeenMs / 1000)}s ago`, view.lastSeenMs != null && view.lastSeenMs < 45000 ? "ok" : "warn"],
+    ["Uptime", view.upMs ? fmtClock(view.upMs) : "—", ""],
+    ["Queue", String(view.queued || 0), view.queued > 40 ? "warn" : "ok"],
+    ["In flight", String(view.inflight || 0), ""],
+    ["Waiting", String(view.waiting || 0), ""],
+    ["Streams", String(view.streams || 0), ""],
+    ["Sessions", String((view.sessions || []).length), ""],
+    ["Cached", String(view.cachedResponses || 0), ""],
+    ["Requests", String((counters.tunnel || 0) + (counters.poll || 0)), ""],
+    ["Blocked", String(counters.blocked || 0), counters.blocked ? "warn" : "ok"],
+    ["Tunnel", view.tunnel ? "Open" : "Long poll", view.tunnel ? "ok" : "warn"]
+  ];
+  const recent = view.recent || [];
+  const rows = recent.length ? recent.map(entry => `<tr>
+      <td class="muted">${new Date(entry.at).toLocaleTimeString()}</td>
+      <td><span class="pill ${relayStatusClass(entry)}">${entry.error ? "error" : entry.status || "—"}</span></td>
+      <td class="rt-host">${esc(entry.host || "—")}<small>${esc(entry.path || "")}</small></td>
+      <td>${esc(entry.method || "GET")}</td>
+      <td>${entry.bytes ? fmtBytes(entry.bytes) : "—"}</td>
+      <td>${entry.ms ? `${entry.ms} ms` : "—"}</td>
+      <td>${esc(entry.via || "")}</td>
+    </tr>`).join("") : `<tr><td colspan="7" class="muted">No requests yet. Open a page and it will appear here.</td></tr>`;
+  const hosts = (counters.byHost || []).length
+    ? `<div class="relay-hosts">${counters.byHost.map(h => `<span class="pill">${esc(h.host)} · ${h.count}</span>`).join("")}</div>`
+    : `<p class="muted small">No hosts fetched yet.</p>`;
+  const masked = String(creds.code || "").slice(0, 4) + "…" + String(creds.code || "").slice(-2);
+  return `
+    <div class="relay-hero">
+      <div class="relay-orb ${connected ? "on" : ""}"><svg><use href="#i-bolt"/></svg></div>
+      <div>
+        <h2>${connected ? "Your relay is carrying this browser" : "Your relay is not connected"}</h2>
+        <p class="muted">${connected
+          ? `Every request in this session leaves from your own computer. Relay ${esc(masked)}${view.permanent ? " · permanent identity" : " · session pairing"}${view.plan ? ` · ${esc(view.plan)} plan` : ""}.`
+          : `Nothing is leaving your computer right now. The relay code ${esc(masked)} was issued with this session; start it again and this page fills in on its own.`}</p>
+      </div>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="relayOverviewRefresh">Refresh</button>
+    </div>
+    <div class="relay-stats">${stats.map(([label, value, tone]) => `<div class="relay-stat"><span>${esc(label)}</span><b class="${tone ? `tone-${tone}` : ""}">${esc(value)}</b></div>`).join("")}</div>
+    <div class="s-section"><h2>Recently fetched</h2><p class="muted">Newest first. Only the host, path, status, size and time are kept — never a cookie, header or body.</p>
+      <div class="relay-table-wrap"><table class="relay-table"><thead><tr><th>Time</th><th>Status</th><th>Request</th><th>Method</th><th>Size</th><th>Time</th><th>Via</th></tr></thead><tbody>${rows}</tbody></table></div>
+    </div>
+    <div class="s-section"><h2>Hosts</h2>${hosts}</div>
+    <p class="muted small">${view.server ? `Server ${esc(view.server.version || "")}${view.server.revision ? ` · ${esc(String(view.server.revision).slice(0, 7))}` : ""}. ` : ""}This page updates itself every few seconds while it is open. The relay secret stays in this browser scope and is never printed here.</p>`;
+}
+
+async function renderRelayOverview(tab) {
+  const box = $("relayOverviewPanel");
+  if (!box) return;
+  const creds = tab.relayCreds || load("veyra-relay-view", null) || (state.session?.relayCode && state.session?.relaySecret ? { code: state.session.relayCode, secret: state.session.relaySecret } : null);
+  if (!creds?.code || !creds?.secret) {
+    stopRelayOverviewPolling();
+    box.innerHTML = `<div class="empty"><svg><use href="#i-bolt"/></svg><b>No relay to show yet</b><span>Start a session, then copy the relay command from Settings → Veyra VPN → Veyra Relay. The overview opens at veyra://relay-overview/&lt;secret&gt;/&lt;code&gt;.</span><button class="btn primary sm" id="relayOverviewSettings">Open relay settings</button></div>`;
+    box.querySelector("#relayOverviewSettings").onclick = () => openInternal("settings", { section: "vpn" });
+    return;
+  }
+  const paint = async ({ force = false } = {}) => {
+    if (relayOverviewBusy && !force) return;
+    if (activeTab() !== tab || tab.view !== "relay-overview") { stopRelayOverviewPolling(); return; }
+    relayOverviewBusy = true;
+    try {
+      const view = await fetchRelayOverview(creds);
+      if (activeTab() !== tab || tab.view !== "relay-overview") return;
+      box.innerHTML = relayOverviewMarkup(view, creds, "");
+      box.querySelector("#relayOverviewRefresh").onclick = () => paint({ force: true });
+    } catch (e) {
+      if (activeTab() !== tab || tab.view !== "relay-overview") return;
+      // A dropped refresh must not wipe a working view: only show the failure
+      // state when there is nothing on screen yet.
+      if (!box.querySelector(".relay-stats")) box.innerHTML = relayOverviewMarkup({}, creds, e.message || "The relay overview could not load.");
+      const retry = box.querySelector("#relayOverviewRetry");
+      if (retry) retry.onclick = () => paint({ force: true });
+    } finally { relayOverviewBusy = false; }
+  };
+  await paint({ force: true });
+  stopRelayOverviewPolling();
+  relayOverviewTimer = setInterval(() => { if (activeTab() === tab && tab.view === "relay-overview") paint(); else stopRelayOverviewPolling(); }, 3000);
+}
 
 function tabForSource(src) {
   for (const t of state.tabs) { const f = frameFor(t); if (!f) continue; let w = src; for (let i = 0; i < 6 && w; i++) { if (w === f.contentWindow) return t; try { if (w === w.parent) break; w = w.parent; } catch { break; } } }

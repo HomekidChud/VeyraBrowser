@@ -658,6 +658,29 @@ textarea.input{height:auto;padding:10px 12px;resize:vertical;font-family:var(--f
 .vpn-hero h2{margin:0 0 2px;font:800 1.35rem var(--font-display)}
 .vpn-hero p{margin:0}
 .vpn-hero .spacer{flex:1}
+.relay-overview{padding:4px 0 32px}
+.relay-hero{display:flex;gap:18px;align-items:center;padding:22px;border-radius:var(--r-xl);background:var(--surface);border:1px solid var(--line);margin-bottom:16px}
+.relay-orb{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:var(--surface-3);color:var(--muted);flex:none;transition:all .3s}
+.relay-orb svg{width:30px;height:30px}
+.relay-orb.on{background:color-mix(in oklab,var(--ok) 18%,transparent);color:var(--ok);box-shadow:0 0 0 8px color-mix(in oklab,var(--ok) 8%,transparent)}
+.relay-hero h2{margin:0 0 2px;font:800 1.35rem var(--font-display)}
+.relay-hero p{margin:0}
+.relay-hero .spacer{flex:1}
+.relay-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin-bottom:20px}
+.relay-stat{padding:12px 14px;border-radius:var(--r-lg);background:var(--surface);border:1px solid var(--line);display:grid;gap:4px}
+.relay-stat span{color:var(--muted);font-size:.8em;letter-spacing:.02em;text-transform:uppercase}
+.relay-stat b{font:800 1.15rem/1.2 var(--font-display);overflow-wrap:anywhere}
+.relay-stat b.tone-ok{color:var(--ok)}
+.relay-stat b.tone-warn{color:var(--warn,#b0772f)}
+.relay-stat b.tone-err{color:var(--err,#c2566b)}
+.relay-table-wrap{overflow:auto;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface)}
+.relay-table{width:100%;border-collapse:collapse;font-size:.86em}
+.relay-table th{position:sticky;top:0;text-align:left;padding:9px 12px;background:var(--surface-3);color:var(--muted);font-weight:600;white-space:nowrap}
+.relay-table td{padding:8px 12px;border-top:1px solid var(--line);vertical-align:top;white-space:nowrap}
+.relay-table td.rt-host{white-space:normal;max-width:420px;overflow-wrap:anywhere}
+.relay-table td.rt-host small{display:block;color:var(--muted);font-family:var(--font-mono);font-size:.86em}
+.relay-hosts{display:flex;flex-wrap:wrap;gap:6px}
+@media (max-width:720px){.relay-hero{flex-wrap:wrap;gap:12px;padding:16px}.relay-hero .spacer{display:none}}
 .vpn-list{display:grid;gap:8px}
 .vpn-country{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);overflow:hidden;margin-bottom:8px}
 .vpn-country summary{display:flex;align-items:center;gap:10px;padding:11px 14px;cursor:pointer;user-select:none;list-style:none}

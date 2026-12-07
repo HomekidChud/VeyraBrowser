@@ -16,7 +16,7 @@ test("ChatGPT and supported OpenAI login hosts are recognized without suffix spo
 
 test("automatic ChatGPT mode starts on Fast Proxy, including for guests", () => {
   assert.equal(CHATGPT_LANE, "proxy-first");
-  const hostNeeds = appSource.slice(appSource.indexOf("function hostNeedsRealBrowser"), appSource.indexOf("function isCheckThenProxyHost"));
+  const hostNeeds = appSource.slice(appSource.indexOf("function hostNeedsRealBrowser"), appSource.indexOf("function inlineYouTubeAllowed"));
   assert.doesNotMatch(hostNeeds, /isChatGPTFlowHost\(url\)\) return true/);
   const capability = appSource.slice(appSource.indexOf("async function capability(url)"), appSource.indexOf("function runtimeForTab"));
   assert.match(capability, /if \(isChatGPTFlowHost\(url\)\) return "FAST_PROXY"/);

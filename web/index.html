@@ -25,9 +25,9 @@
     @keyframes veyra-boot-spin{to{transform:rotate(360deg)}}
     @media(prefers-reduced-motion:reduce){#veyraBootScreen .boot-spinner{animation:none}}
   </style>
-  <link rel="modulepreload" href="./dist/app.js?v=2346df3d8f61df56">
-    <link rel="preload" as="style" href="./dist/app.css?v=5e9e016d9a4ad1da">
-  <script src="./src/bootstrap.js?v=c918795419bbbcfb"></script>
+  <link rel="modulepreload" href="./dist/app.js?v=bea905f49adfcc94">
+    <link rel="preload" as="style" href="./dist/app.css?v=8d01cb35414c5a5d">
+  <script src="./src/bootstrap.js?v=8921c3ffbfceb0db"></script>
 </head>
 <body>
   <div id="veyraBootScreen" role="status" aria-live="polite">
@@ -413,6 +413,11 @@
           <div class="page-shell wide" id="adminPanel"></div>
         </section>
         <section class="view" id="view-console-lab" aria-label="Console Lab"></section>
+
+        <!-- Relay overview: veyra://relay-overview/<secret>/<code> -->
+        <section class="view" id="view-relay-overview">
+          <div class="page-shell wide relay-overview" id="relayOverviewPanel"></div>
+        </section>
 
         <!-- Device Cast -->
         <section class="view" id="view-cast"></section>

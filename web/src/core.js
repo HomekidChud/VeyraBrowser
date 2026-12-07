@@ -145,8 +145,8 @@ export const DEFAULT_SETTINGS = {
   sessionWarnings: true, autoRestartSession: false,
   downloadsOpenOnStart: true, downloadsMax: 200, historyMax: 1000,
   focusRings: false, linkUnderline: false,
-  runtime: "auto", confirmCloseWithCrawl: false, autoStopPrevious: true, requestTimeoutMs: 30000, browserFallback: true,
-  serverMode: "automatic", customServerUrl: "", customBrowserUrl: "", localServerUrl: "http://localhost:10000", localBrowserUrl: "", settingsVersion: 7,
+  runtime: "auto", pageEngine: "relay", confirmCloseWithCrawl: false, autoStopPrevious: true, requestTimeoutMs: 30000, browserFallback: true,
+  serverMode: "automatic", customServerUrl: "", customBrowserUrl: "", localServerUrl: "http://localhost:10000", localBrowserUrl: "", settingsVersion: 8,
   consoleVerbosity: "debug", devRefreshMs: 1500, crawlerGlobalConcurrency: 24, crawlerHostConcurrency: 6,
   devtoolsDock: "bottom", devtoolsSize: 0.42, preserveLog: false, captureBodies: true,
   extensionDeveloperMode: false, shortcuts: {}, adminToken: "", vpnAutoProfile: "", ntpTiles: null,
@@ -202,6 +202,14 @@ export function migrateSettings(obj) {
     delete obj.wifiPass;
     obj.settingsVersion = 6;
   }
+  if (Number(obj.settingsVersion) < 8) {
+    // The page engine is the one place a visitor says which engine loads
+    // everything. Relay is the default because a relay that is connected is
+    // the visitor's own connection: leaving it unset would keep handing pages
+    // to Veyra's address after they had explicitly started a relay.
+    if (!["relay", "proxy", "browser", "auto"].includes(obj.pageEngine)) obj.pageEngine = "relay";
+    obj.settingsVersion = 8;
+  }
   if (Number(obj.settingsVersion) < 7) {
     if (!["automatic", "custom", "local"].includes(obj.serverMode)) obj.serverMode = "automatic";
     if (obj.customServerUrl == null) obj.customServerUrl = "";
@@ -212,7 +220,7 @@ export function migrateSettings(obj) {
   }
   return obj;
 }
-{ const stored = load("veyra-settings", null); if (stored && (Number(stored.settingsVersion) || 0) < 7) { Object.assign(settings, migrateSettings(stored)); delete settings.clearOnSessionEnd; delete settings.wifiPass; save("veyra-settings", settings); } }
+{ const stored = load("veyra-settings", null); if (stored && (Number(stored.settingsVersion) || 0) < 8) { Object.assign(settings, migrateSettings(stored)); delete settings.clearOnSessionEnd; delete settings.wifiPass; save("veyra-settings", settings); } }
 { const stored = load("veyra-settings", null); if (stored && ("wifiPass" in stored || "clearOnSessionEnd" in stored)) save("veyra-settings", settings); }
 export function saveSettings({ refresh = true } = {}) { save("veyra-settings", settings); if (refresh) hooks.onSettingsChanged?.(); hooks.scheduleSync?.(); }
 export function resetSettings() { for (const k of Object.keys(settings)) delete settings[k]; Object.assign(settings, DEFAULT_SETTINGS); saveSettings(); }

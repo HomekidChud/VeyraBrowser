@@ -206,7 +206,9 @@ function systemSection() {
     ${server.mode !== "automatic" || serverDraft ? button("Apply server connection", server.mode === "automatic" ? "Go back to hosted Veyra and reload." : "Checks that /health answers, then reloads Veyra using that server. Nothing is saved if it does not answer.", "applyServerConnection", server.mode === "automatic" ? "Use hosted Veyra" : "Apply and reload", "btn primary") : ""}
     ${serverDraft ? button("Discard server change", "Goes back to the server Veyra is using now.", "discardServerDraft", "Discard", "btn ghost") : ""}
     ${toggle("youtubeInline", "Inline YouTube player", "Use YouTube’s official player in the video area on eligible watch pages. The player connects directly to YouTube and is off with Veyra VPN or private browsing.")}
-    ${select("runtime", "Page loading strategy", "Choose the engines Veyra may use. Fast proxy is the recommended default: it renders most sites quickly without a heavyweight browser. The crawler accelerates the current page only: the proxy paints first, critical assets start early, then bounded discovery warms additional required assets without crawling the whole site during your session.", [["proxy", "Fast proxy (recommended)"], ["crawler", "Fast proxy + page accelerator"], ["combined", "All combined (fastest adaptive)"], ["auto", "Automatic"]])}
+    ${select("pageEngine", "Page engine", "Which engine loads every page. Veyra Relay sends all of this session's traffic through the relay running on your own computer, so sites see your home connection, challenges are solved by your own browser, and nothing is escalated to the hosted Chromium lane. Fast proxy is Veyra's lightweight renderer on Veyra's address. Chromium is the full hosted browser lane.", [["relay", "Veyra Relay (my computer)"], ["proxy", "Fast proxy"], ["browser", "Chromium (browser lane)"], ["auto", "Automatic"]])}
+    ${select("runtime", "Page loading strategy", "How the chosen engine is driven. Fast proxy renders most sites quickly without a heavyweight browser. The crawler accelerates the current page only: the proxy paints first, critical assets start early, then bounded discovery warms additional required assets without crawling the whole site during your session. Relay and Chromium ignore this.", [["proxy", "Fast proxy (recommended)"], ["crawler", "Fast proxy + page accelerator"], ["combined", "All combined (fastest adaptive)"], ["auto", "Automatic"]])}
+    ${row("Relay overview", "Watch what your relay is doing right now: connection, queue, hosts and the most recent requests, with nothing from your cookies or request bodies.", `<button class="btn" data-act="openRelayOverview">Open relay overview</button>`)}
     ${CHROMIUM_TRY_DISABLED ? "" : toggle("browserFallback", "Allow Chromium fallback", "In Automatic and Proxy + crawler modes, use Chromium when the lightweight renderer cannot handle a site.")}
     ${toggle("autoStopPrevious", "Stop the previous crawl when navigating", "Saves server resources.")}
     ${toggle("confirmCloseWithCrawl", "Confirm before closing a tab that is still crawling", "")}
@@ -430,6 +432,11 @@ function setValue(el) {
   }
   settings[key] = v; saveSettings();
   if (key === "youtubeInline" && v === false) hooks.disableInlineYouTube?.();
+  if (key === "pageEngine") {
+    // Push the choice to the session: the server uses it to decide whether the
+    // relay is the only exit or simply the first one.
+    hooks.updateSessionPreferences?.({ silent: true }).catch(e => toast(`Couldn't apply the page engine to this session: ${e.message}`, { kind: "err" }));
+  }
   if (key === "blockTrackers" || key === "doNotTrack") {
     hooks.applyExtensionsToTab?.(B.activeTab());
     hooks.updateSessionPreferences?.().catch(e => toast(`Couldn't update active-session privacy controls: ${e.message}`, { kind: "err" }));
@@ -572,6 +579,15 @@ async function act(a, el) {
       const command = relayCommand({ code: session?.relayCode, secret: session?.relaySecret, platform: "termux" });
       if (!command) return toast("Start a new session for a relay command", { kind: "err" });
       return copyText(command);
+    }
+    case "openRelayOverview": {
+      // The overview needs the live code and secret, exactly like the relay
+      // program does. Ask the server for the current pair rather than reusing a
+      // cached one: a code that outlived its record answers "not live".
+      const creds = await relayCredentials({ fresh: true });
+      if (!creds?.code || !creds?.secret) return toast("Start a relay first. The overview shows the relay issued with this session.", { kind: "err" });
+      hooks.openRelayOverview?.(creds.secret, creds.code);
+      return;
     }
     case "applyServerConnection": {
       const view = serverView();

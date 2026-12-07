@@ -13,8 +13,11 @@ assert.equal(isXnxxVideoPage("https://www.xnxx.com/"), false);
 assert.equal(isXnxxVideoPage("https://example.com/video-1b2y81b7/title"), false);
 assert.equal(isXnxxVideoPage("not a URL"), false);
 assert.match(appSource, /if \(isXnxxVideoPage\(url\)\) return true;/, "only matching XNXX watch pages enter the real-browser host policy");
-assert.match(appSource, /function isCheckThenProxyHost\(url\)/, "check-then-proxy hosts have an explicit handoff policy");
-assert.match(appSource, /isCheckThenProxyHost\(t\.url\)[\s\S]{0,900}CHECK_COMPLETE_PROXY[\s\S]{0,900}tabProxyUrl\(t, t\.url, "view", t\.sessionId\)/, "poxel verification returns the verified lane session to Fast Proxy");
+// A verified page must stay on the surface that rendered it: handing poxel.io
+// back to Fast Proxy after Chromium cleared the check threw away the only copy
+// that had loaded and re-hit the challenge.
+assert.doesNotMatch(appSource, /CHECK_COMPLETE_PROXY/, "a verified page is not handed back to Fast Proxy after Chromium");
+assert.match(appSource, /s\.status === "NORMAL"[\s\S]{0,400}t\.errorCode = ""/, "a settled browser-lane page clears the stale challenge error and banner");
 assert.match(appSource, /hostNeedsRealBrowser\(url\) && browserFallbackAllowed\(\)/, "site-specific Chromium routing remains governed by user fallback settings");
 assert.match(appSource, /async function serverChromiumAvailable\(\)/, "the client checks the side lane's advertised Chromium capability");
 assert.match(coreSource, /const DEFAULT_API = "https:\/\/veyraserver-xscy\.onrender\.com"/, "VeyraServer is the default API origin");
