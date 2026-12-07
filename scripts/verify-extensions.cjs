@@ -22,7 +22,7 @@ assert.match(ext, /allowedGrants/);
 assert.match(ext, /GM_addStyle/);
 assert.match(ext, /Extension .* failed on/);
 assert.doesNotMatch(ext, /catch \(e\).*break;/);
-assert.match(ext, /user\\.js/);
+assert.match(ext, /isUserscriptUpload/);
 assert.match(ext, /data-edit=.*Edit \${e\.script \? "script"/);
 assert.match(ext, /x\.script \? x\.script/);
 assert.match(ext, /veyra-extension\/v1/);
