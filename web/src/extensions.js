@@ -1,7 +1,7 @@
 import { $, esc, hostOf, uid, load, save, settings, saveSettings, hooks, toast, openFloating, closeFloating, api, addLog, copyText, INCOGNITO } from "./core.js?v=8.53.1-session-query";
 import { dtCall, isRemote, onBridgeEvent } from "./bridge.js?v=8.36.0-workbench";
 import { hydrateRecords, toStorable, pruneFiles, loadAllFiles } from "./extension-store.js";
-import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, buildUserScriptSource, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS, packageSizeError, isUserscriptUpload } from "./extension-manifest.js?v=8.48.0-ext-panel";
+import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, buildUserScriptSource, buildRegisteredContentScriptSource, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS, packageSizeError, isUserscriptUpload } from "./extension-manifest.js?v=8.48.0-ext-panel";
 import { loadPool, savePool } from "./server-pool.js?v=8.48.2-challenge";
 import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "./extension-actions.js?v=8.48.0-ext-panel";
 
@@ -263,11 +263,18 @@ const hashKey = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = 
 const registeredCalls = (d, rec, t) => {
   const calls = [];
   const live = new Set();
-  if (d.enabled) for (const map of [userScriptRegs.get(d.id), contentScriptRegs.get(d.id)]) for (const r of map?.values?.() || []) {
+  if (!d.enabled) return { calls, live };
+  for (const r of userScriptRegs.get(d.id)?.values?.() || []) {
     if (!r.js.length || !r.matches.length || !matchesUrl(r.matches, t.url, r.excludeMatches)) continue;
-    const key = `${d.id}-reg-${hashKey(r.id)}`;
+    const key = `${d.id}-us-${hashKey(r.id)}`;
     live.add(key);
     calls.push(["ext.script", { key, script: buildUserScriptSource(d.id, r.id, r.js.join("\n;\n")) }]);
+  }
+  for (const r of contentScriptRegs.get(d.id)?.values?.() || []) {
+    if (!r.js.length || !r.matches.length || !matchesUrl(r.matches, t.url, r.excludeMatches)) continue;
+    const key = `${d.id}-cs-${hashKey(r.id)}`;
+    live.add(key);
+    calls.push(["ext.script", { key, script: buildRegisteredContentScriptSource(rec, r.js.join("\n;\n"), r.runAt) }]);
   }
   return { calls, live };
 };
@@ -293,6 +300,29 @@ async function userScriptMessage(tab, data) {
   const sender = { id: d.id, url: String(data.url || tab.url || ""), frameId: 0, tab: tabInfo(tab, B.state.tabs.indexOf(tab)), origin: (() => { try { return new URL(tab.url).origin; } catch { return ""; } })() };
   const r = await askContext(m => entry.worker.postMessage(m), data.message, 60000, { key: "__veyraUSMessage", sender });
   reply(r?.response);
+}
+
+async function contentScriptMessage(tab, data) {
+  // Content scripts run inside the proxy frame, so report the real address.
+  if (data && data.message && typeof data.message === "object" && !Array.isArray(data.message)) {
+    const m = data.message;
+    if (typeof m.url === "string" && /[?&]__veyra_url=/.test(m.url)) m.url = tab.url;
+    data = { ...data, url: tab.url };
+  }
+  const d = devExts().find(x => x.id === data?.ext && x.kind === "chrome");
+  const reply = async res => {
+    let body; try { body = JSON.stringify(res && typeof res === "object" ? res : { response: res }); } catch { body = "{}"; }
+    if (body.length > 190000) body = "{}";
+    const key = `cs${String(data?.ext || "").replace(/[^\w]/g, "").slice(-10)}r${Number(data?.seq) || 0}`;
+    try { await dtCall(tab, "ext.script", { key, script: `window.__veyraCS&&window.__veyraCS.reply(${Number(data?.seq) || 0},${body});` }, 4000); await dtCall(tab, "ext.script", { key, script: "" }, 4000); } catch {}
+  };
+  if (!d || !d.enabled) return reply({ noReceiver: true });
+  const entry = bgWorkers.get(d.id);
+  if (!entry || entry.status !== "running") return reply({ noReceiver: true });
+  const sender = { id: d.id, url: String(data.url || tab.url || ""), frameId: 0, tab: tabInfo(tab, B.state.tabs.indexOf(tab)), origin: (() => { try { return new URL(tab.url).origin; } catch { return ""; } })() };
+  const r = await askContext(m => entry.worker.postMessage(m), data.message, 60000, { key: "__veyraMessage", sender });
+  if (!r) return reply({ noReceiver: true });
+  reply({ response: r.response, noReceiver: !!r.noReceiver });
 }
 
 async function hostRpc(d, ctx, m) {
@@ -1071,7 +1101,7 @@ async function loadManifestFile(file) {
 }
 
 export function initExtensions(b) {
-  B = b; onBridgeEvent((tab, event, data) => { if (event === "ext.userscript" && tab) userScriptMessage(tab, data); }); clearLegacyBuiltins();
+  B = b; onBridgeEvent((tab, event, data) => { if (!tab) return; if (event === "ext.userscript") userScriptMessage(tab, data); else if (event === "ext.contentMessage") contentScriptMessage(tab, data); }); clearLegacyBuiltins();
   hooks.openExtensionActions = () => openPuzzle($("menuBtn"));
   $("extBtn").onclick = () => $("popover").classList.contains("hidden") || !$("popover").querySelector(".ext-puzzle-list") ? openPuzzle() : closeFloating();
   $("pinnedExtensions")?.addEventListener("click", event => {
