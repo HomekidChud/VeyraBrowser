@@ -64,7 +64,7 @@ function normalizePackage(m, source = "local") {
 function normalizeUserscript(raw, source = "local") {
   const text = String(raw || "");
   const meta = text.match(/==UserScript==([\s\S]*?)==\/UserScript==/i)?.[1] || "";
-  const get = key => meta.match(new RegExp(`^\s*//\s*@${key}\s+(.+)$`, "mi"))?.[1]?.trim() || "";
+  const get = key => meta.match(new RegExp(`^\\s*//\\s*@${key}\\s+(.+)$`, "mi"))?.[1]?.trim() || "";
   if (/^\s*\/\/\s*@(require|resource|connect|ant-include)\b/im.test(meta)) throw new Error("Remote userscript dependencies and network grants are blocked.");
   const name = get("name") || "Unnamed userscript";
   const slug = (get("namespace") + ":" + name).toLowerCase().replace(/[^a-z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || uid();
