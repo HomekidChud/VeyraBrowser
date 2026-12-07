@@ -27,6 +27,16 @@ export function classifyPermissions(list) {
 
 export const FOLDER_LIMITS = { maxFiles: 50000, maxFileKb: 512 * 1024, maxBinaryKb: 64 * 1024, maxTotalKb: 4 * 1024 * 1024 };
 
+// A single packaged bundle (one JSON file holding a manifest plus every file)
+// has to be read into memory before it can be parsed, so it gets its own cap.
+// 16 MB covers Tampermonkey-class extensions (~6 MB) while still refusing
+// pathological uploads; the unpacked-folder path is governed by FOLDER_LIMITS.
+export const PACKAGE_LIMITS = { maxBytes: 16 * 1024 * 1024 };
+export function packageSizeError(size) {
+  if (!(size > PACKAGE_LIMITS.maxBytes)) return "";
+  return `That package is too large (${Math.round(PACKAGE_LIMITS.maxBytes / 1048576)} MB max).`;
+}
+
 const JUNK_FOLDER = /(^|\/)(\.git|__MACOSX|node_modules|\.DS_Store|\.idea|\.vscode)(\/|$)/i;
 
 export function isBinaryPath(p) {
