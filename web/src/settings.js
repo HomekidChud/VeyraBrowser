@@ -559,12 +559,13 @@ async function act(a, el) {
     case "copyRelayShareLink": {
       // The same share (pairing) link the relay prints: opening it on another
       // computer pairs a relay for this session without copying the code by hand.
-      const session = B.state.session;
-      const code = String(session?.relayCode || "");
-      const secret = String(session?.relaySecret || "");
-      if (!code || !secret) return toast("Start a new session for a share link", { kind: "err" });
+      // Ask the server for the current code instead of trusting the one cached
+      // on the session: a cached code can outlive the server's record of it, and
+      // a link built from it is refused as "not live" the moment it is opened.
+      const creds = await relayCredentials({ fresh: true });
+      if (!creds?.code || !creds?.secret) return toast("This session's relay has ended. Start a new session for a share link.", { kind: "err" });
       const server = String(API).replace(/\/+$/, "");
-      return copyText(`${server}/relay#code=${encodeURIComponent(code)}&secret=${encodeURIComponent(secret)}`);
+      return copyText(`${server}/relay#code=${encodeURIComponent(creds.code)}&secret=${encodeURIComponent(creds.secret)}`);
     }
     case "copyRelayCommandTermux": {
       const session = B.state.session;
@@ -785,34 +786,47 @@ async function renderVpnList() {
   `).join("");
 }
 
-async function relayCredentials() {
+async function relayCredentials({ fresh = false } = {}) {
   const session = B.state.session;
   if (!session?.id) return null;
-  if (session.relayCode && session.relaySecret) {
-    return {
-      code: String(session.relayCode),
-      secret: String(session.relaySecret),
-      connected: session.relayConnected === true,
-      permanent: session.relayPermanent === true,
-      expiresAt: session.relayExpiresAt || null
-    };
-  }
+  const cached = session.relayCode && session.relaySecret ? {
+    code: String(session.relayCode),
+    secret: String(session.relaySecret),
+    connected: session.relayConnected === true,
+    permanent: session.relayPermanent === true,
+    expiresAt: session.relayExpiresAt || null
+  } : null;
+  // A cached relay code can outlive the server's record of it: the session it
+  // belonged to idled out, the relay was revoked elsewhere, or the server
+  // restarted and lost the identity. The relay command and share link must use
+  // a code the server still accepts, so callers that are about to hand one out
+  // pass `fresh` and take the server's answer over the cached values.
+  if (cached && !fresh) return cached;
   try {
     const r = await api(`/api/session/${session.id}/relay`, { timeoutMs: 8000 });
-    if (!r?.code || !r?.secret) return null;
+    if (!r?.code || !r?.secret) return cached;
     session.relayCode = String(r.code);
     session.relaySecret = String(r.secret);
     session.relayConnected = r.connected === true;
     session.relayPermanent = r.permanent === true;
     session.relayExpiresAt = r.expiresAt || null;
     return { code: session.relayCode, secret: session.relaySecret, connected: session.relayConnected, permanent: session.relayPermanent, expiresAt: session.relayExpiresAt };
-  } catch { return null; }
+  } catch (e) {
+    // A gone session cannot back a relay at all, and its cached code is dead:
+    // report nothing rather than hand out a link that is refused on arrival.
+    if (fresh && (e?.status === 404 || e?.status === 410)) return null;
+    return cached;
+  }
 }
 
 async function renderRelayCard() {
   const el = $("relayCard");
   if (!el) return;
-  const creds = await relayCredentials();
+  // Refresh before showing the command: the code on the session can be one the
+  // server no longer knows, and this card is where commands and share links
+  // come from. The server hands back the live code (minting one if the account's
+  // identity was lost), so what the visitor copies is accepted.
+  const creds = await relayCredentials({ fresh: true });
   if (!creds) {
     el.innerHTML = `<p class="muted small">Relay credentials are issued with each session. ${B.state.session?.id ? "Reload the page to fetch a command." : "Open a session first."}</p>`;
     return;

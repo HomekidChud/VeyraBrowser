@@ -51,5 +51,11 @@ assert.match(relayCommand, /export const RELAY_WINDOWS_URL = "https:\/\/homekidc
 assert.match(settings, /Download for Windows/, "the relay card offers the Windows download");
 assert.match(settings, /data-act="copyRelayShareLink"/, "the relay card can copy the share link");
 assert.match(settings, /\/relay#code=/, "the share link uses the relay pairing route");
+// A cached relay code can be dead on the server while the session still holds
+// it, and a link built from it is refused as "not live" the moment it opens.
+// The card and the share action must refresh from the server before handing a
+// code out, and must not fall back to a dead code for a gone session.
+assert.match(settings, /relayCredentials\(\{ fresh: true \}\)/, "the relay card refreshes credentials before showing them");
+assert.match(settings, /if \(fresh && \(e\?\.status === 404 \|\| e\?\.status === 410\)\) return null;/, "a gone session does not hand back a dead cached code");
 
 console.log("relay-windows-package: download, autostart and wiring checks passed");
