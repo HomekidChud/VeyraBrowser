@@ -51,9 +51,32 @@ Everything is kept in %LOCALAPPDATA%\VeyraRelay:
   node\...\node.exe       the portable Node runtime
   veyra_relay_windows.py  a private copy used at sign-in
   relay.log               what the relay prints while it runs
+  relay.pid               the running relay, so stop/restart can find it
+  VeyraRelay-Stop.cmd     double-click to stop the relay
+  VeyraRelay-Restart.cmd  double-click to restart it
 
 No administrator rights are needed and nothing is written to Program Files.
 The config file is restricted to your Windows user account.
+
+Stop or restart the relay
+-------------------------
+Two clickable files are created in the folder below when you install:
+
+    VeyraRelay-Stop.cmd      stop the relay that is running now
+    VeyraRelay-Restart.cmd   stop the old relay and start a fresh one
+
+From the extracted folder you can do the same with:
+
+    python veyra_relay_windows.py --stop
+    python veyra_relay_windows.py --restart
+
+Restart also downloads the latest relay script, so a fix on the server is
+picked up. If you have a new code from Settings, restart with it:
+
+    python veyra_relay_windows.py --restart --code CODE --secret SECRET
+
+Installing again over an old copy stops the previous relay first, so two
+relays never run at once.
 
 Stop starting at sign-in
 ------------------------
@@ -61,9 +84,9 @@ Run this from the extracted folder:
 
     python veyra_relay_windows.py --uninstall
 
-To stop a relay that is already running, sign out of Windows or end the
-node.exe process for Veyra Relay. You can also turn the relay off from
-Settings -> Veyra VPN in Veyra.
+That removes the sign-in entry but leaves a relay that is already running.
+Use --stop (or VeyraRelay-Stop.cmd) to end it now. You can also turn the
+relay off from Settings -> Veyra VPN in Veyra.
 
 Notes
 -----

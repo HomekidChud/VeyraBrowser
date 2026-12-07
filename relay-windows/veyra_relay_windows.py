@@ -13,7 +13,9 @@ do not have to install Node yourself.
 Usage:
     veyra_relay_windows.py --install        Set up, start, and run at sign-in
     veyra_relay_windows.py --run            Run the relay (used at sign-in)
-    veyra_relay_windows.py --status         Show what is installed
+    veyra_relay_windows.py --status         Show what is installed and whether it is running
+    veyra_relay_windows.py --stop           Stop the relay that is running now
+    veyra_relay_windows.py --restart        Stop the old relay and start a fresh one
     veyra_relay_windows.py --uninstall      Stop starting it at sign-in
 
 The first install asks for the code and secret shown in Veyra under
@@ -28,6 +30,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -215,6 +218,109 @@ def remove_autostart():
     return False
 
 
+def control_script_paths():
+    return state_dir() / "VeyraRelay-Stop.cmd", state_dir() / "VeyraRelay-Restart.cmd"
+
+
+def write_control_scripts(script_copy, python_exe):
+    """Clickable ways to stop or restart the relay after the download is gone."""
+    stop, restart = control_script_paths()
+    stop.write_text(f'@echo off\r\n"{python_exe}" "{script_copy}" --stop\r\npause\r\n', encoding="utf-8")
+    restart.write_text(f'@echo off\r\n"{python_exe}" "{script_copy}" --restart\r\npause\r\n', encoding="utf-8")
+    return stop, restart
+
+
+def pid_path():
+    return state_dir() / "relay.pid"
+
+
+def record_pid(pid):
+    """Remember which relay this launcher started, so it can be stopped later."""
+    try:
+        pid_path().write_text(str(int(pid)), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def read_pid():
+    try:
+        text = pid_path().read_text(encoding="utf-8").strip()
+        return int(text) if text.isdigit() else None
+    except (OSError, ValueError):
+        return None
+
+
+def process_alive(pid):
+    """True only while the recorded node relay is still running.
+
+    On Windows the pid is checked against the image name, so a recycled pid
+    owned by some other program is not mistaken for the relay and killed.
+    """
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if is_windows():
+        try:
+            result = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                capture_output=True,
+                text=True,
+                creationflags=CREATE_NO_WINDOW,
+            )
+        except OSError:
+            return False
+        return "node.exe" in (result.stdout or "").lower()
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def stop_relay():
+    """Stop the relay this launcher started. Returns True if one was running.
+
+    Starting a fresh relay means the old one has to go first: two relays on the
+    same computer fight over the same identity, and the old one keeps the log and
+    share link in a state the new run cannot explain.
+    """
+    pid = read_pid()
+    running = bool(pid and process_alive(pid))
+    if running:
+        if is_windows():
+            # /T reaches the challenge-solver browser the relay may have started.
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                capture_output=True,
+                creationflags=CREATE_NO_WINDOW,
+            )
+        else:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        deadline = time.time() + 5.0
+        while time.time() < deadline and process_alive(pid):
+            time.sleep(0.2)
+        if not is_windows() and process_alive(pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+    try:
+        pid_path().unlink(missing_ok=True)
+    except OSError:
+        pass
+    return running
+
+
 def launch_background(node, script, config):
     args = relay_arguments(node, script, config)
     # A fresh log per run so the share link and status we read back belong to
@@ -225,6 +331,7 @@ def launch_background(node, script, config):
         kwargs["creationflags"] = CREATE_NO_WINDOW
     process = subprocess.Popen(args, **kwargs)
     log.close()
+    record_pid(process.pid)
     return process
 
 
@@ -308,17 +415,63 @@ def do_install(args):
     script_copy = state_dir() / "veyra_relay_windows.py"
     shutil.copy2(Path(__file__).resolve(), script_copy)
     autostart = install_autostart(script_copy, pythonw_executable())
+    stop_cmd, restart_cmd = write_control_scripts(script_copy, pythonw_executable())
+    # Installing over an older relay must replace it, not leave two running.
+    replaced = stop_relay()
 
     process = launch_background(node, script, config)
     link = capture_share_link()
     print()
     print("Veyra Relay is installed and running.")
+    if replaced:
+        print("  The previous relay was stopped first.")
     print(f"  Starts automatically at sign-in: {autostart}")
     print(f"  Log file: {log_path()}")
     print(f"  Running process id: {process.pid}")
+    print(f"  Stop it: {stop_cmd}")
+    print(f"  Restart it: {restart_cmd}")
     print()
     show_relay_report(link)
-    print("You can close this window. To stop it, run: --uninstall")
+    print("You can close this window. Use VeyraRelay-Stop.cmd to stop the relay, or")
+    print("VeyraRelay-Restart.cmd to stop the old one and start a fresh one.")
+
+
+def do_stop(args):
+    if stop_relay():
+        print("Stopped the running Veyra Relay.")
+    else:
+        print("No Veyra Relay was running.")
+    print("It still starts at sign-in. Run --uninstall to turn that off too.")
+    return 0
+
+
+def do_restart(args):
+    # Stop the old relay before starting a new one, so the new run owns the log
+    # and share link and two relays never share the same identity.
+    stop_relay()
+    config = load_config()
+    if args.code:
+        config["code"] = args.code.strip()
+    if args.secret:
+        config["secret"] = args.secret.strip()
+    if args.server:
+        config["server"] = args.server.strip()
+    config.setdefault("server", DEFAULT_SERVER)
+    if not valid_credentials(config.get("code"), config.get("secret")):
+        raise SystemExit("No saved relay credentials. Run the installer again, or pass --code and --secret.")
+    save_config(config)
+    node = ensure_node()
+    # A restart refreshes the script too, so a fix on the server is picked up.
+    script = ensure_relay_script(force=True)
+    process = launch_background(node, script, config)
+    link = capture_share_link()
+    print()
+    print("Veyra Relay was restarted with a fresh process.")
+    print(f"  Running process id: {process.pid}")
+    print(f"  Log file: {log_path()}")
+    print()
+    show_relay_report(link)
+    return 0
 
 
 def do_run(args):
@@ -327,22 +480,34 @@ def do_run(args):
         raise SystemExit("No saved relay credentials. Run the installer again.")
     node = ensure_node()
     script = ensure_relay_script()
+    # At sign-in a relay from a previous session may still be alive; replace it
+    # rather than starting a second one against the same identity.
+    stop_relay()
     process = launch_background(node, script, config)
     # Record the share link for this run without a console to print it to.
     threading.Thread(target=capture_share_link, args=(30.0,), daemon=True).start()
     # Stay with the child so the relay keeps running for this sign-in session.
-    return process.wait()
+    code = process.wait()
+    if read_pid() == process.pid:
+        try:
+            pid_path().unlink(missing_ok=True)
+        except OSError:
+            pass
+    return code
 
 
 def do_status(args):
     config = load_config()
     target = startup_script()
     node = node_path_file().read_text(encoding="utf-8").strip() if node_path_file().exists() else ""
+    pid = read_pid()
+    running = bool(pid and process_alive(pid))
     print(f"State folder: {state_dir()}")
     print(f"Credentials saved: {'yes' if valid_credentials(config.get('code'), config.get('secret')) else 'no'}")
     print(f"Relay script: {'present' if relay_script_path().exists() else 'missing'}")
     print(f"Node: {node or 'not provisioned yet'}")
     print(f"Starts at sign-in: {'yes' if target and target.exists() else 'no'}")
+    print(f"Running now: {'yes (pid ' + str(pid) + ')' if running else 'no'}")
     link = find_share_link()
     print(f"Share link: {link or 'not printed yet — is the relay running?'}")
 
@@ -357,7 +522,7 @@ def do_share(args):
 def do_uninstall(args):
     removed = remove_autostart()
     print("Removed the sign-in entry." if removed else "There was no sign-in entry to remove.")
-    print("Any relay already running keeps running until you sign out or stop it.")
+    print("Any relay already running keeps running; run --stop to stop it now.")
     print(f"Saved files are still in {state_dir()} — delete that folder to remove everything.")
 
 
@@ -366,6 +531,8 @@ def main(argv=None):
     parser.add_argument("--install", action="store_true", help="install, start and run at sign-in")
     parser.add_argument("--run", action="store_true", help="run the relay (used at sign-in)")
     parser.add_argument("--status", action="store_true", help="show what is installed")
+    parser.add_argument("--stop", action="store_true", help="stop the relay that is running now")
+    parser.add_argument("--restart", action="store_true", help="stop the old relay and start a fresh one")
     parser.add_argument("--uninstall", action="store_true", help="stop starting at sign-in")
     parser.add_argument("--share", action="store_true", help="print the relay's share link")
     parser.add_argument("--code", default="", help="relay code")
@@ -375,6 +542,10 @@ def main(argv=None):
 
     if args.install:
         return do_install(args)
+    if args.restart:
+        return do_restart(args)
+    if args.stop:
+        return do_stop(args)
     if args.run:
         return do_run(args)
     if args.status:

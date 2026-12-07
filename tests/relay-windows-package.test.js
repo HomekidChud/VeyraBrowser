@@ -13,6 +13,7 @@ const webDownload = readFileSync(new URL("../web/downloads/index.html", import.m
 const launcher = readFileSync(new URL("../relay-windows/veyra_relay_windows.py", import.meta.url), "utf8");
 const relayCommand = readFileSync(new URL("../web/src/relay-command.js", import.meta.url), "utf8");
 const settings = readFileSync(new URL("../web/src/settings.js", import.meta.url), "utf8");
+const readme = readFileSync(new URL("../relay-windows/README.txt", import.meta.url), "utf8");
 
 for (const [name, page] of [["root", rootDownload], ["web", webDownload]]) {
   assert.match(page, /id="veyra-relay"/, `${name} download page has the Windows relay card`);
@@ -43,6 +44,23 @@ assert.match(launcher, /\[A-Za-z0-9_-\]\{8,80\}/);
 // The relay prints the share/pairing link to its console, so the launcher has
 // to surface it rather than leaving it buried in a log file.
 assert.match(launcher, /def find_share_link/, "reads the share link the relay prints");
+
+// A running relay has to be replaceable: the user needs to stop the old one and
+// start a fresh one without hunting for node.exe in Task Manager. The launcher
+// records the process it started, stops it, and offers stop and restart.
+assert.match(launcher, /def stop_relay/, "can stop the relay it started");
+assert.match(launcher, /def process_alive/, "checks the recorded process before acting");
+assert.match(launcher, /taskkill/, "stops the process tree on Windows");
+assert.match(launcher, /relay\.pid/, "records which process it started");
+assert.match(launcher, /--stop/, "offers a stop command");
+assert.match(launcher, /--restart/, "offers a restart command");
+assert.match(launcher, /def do_restart/, "starts a fresh relay after stopping the old one");
+assert.match(launcher, /replaced = stop_relay\(\)/, "installing again replaces the previous relay");
+assert.match(launcher, /VeyraRelay-Stop\.cmd/, "creates a clickable stop file");
+assert.match(launcher, /VeyraRelay-Restart\.cmd/, "creates a clickable restart file");
+assert.match(launcher, /Running now/, "status says whether a relay is running");
+assert.match(readme, /Stop or restart the relay/, "the README explains stop and restart");
+assert.match(readme, /--restart/, "the README shows the restart command");
 assert.match(launcher, /def capture_share_link/, "captures the share link at startup");
 assert.match(launcher, /--share/, "offers a way to print the share link again");
 assert.match(launcher, /share-link\.txt/, "saves the share link next to the config");
