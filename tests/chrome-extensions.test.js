@@ -5,7 +5,7 @@ import {
   parseChromeManifest, classifyPermissions,
   buildContentScriptShim, buildContentScriptSource, buildExtensionShim, buildUserScriptSource, buildBackgroundWorkerSource,
   patternMatchesUrl, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS,
-  PACKAGE_LIMITS, packageSizeError
+  PACKAGE_LIMITS, packageSizeError, isUserscriptUpload
 } from "../web/src/extension-manifest.js";
 import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "../web/src/extension-actions.js";
 
@@ -421,6 +421,11 @@ assert.equal(packageSizeError(600001), "", "packages over the old 600 KB cap are
 assert.equal(packageSizeError(6041008), "", "a Tampermonkey-sized package is accepted");
 assert.ok(PACKAGE_LIMITS.maxBytes >= 8 * 1024 * 1024, "package limit fits Tampermonkey-class bundles");
 assert.match(packageSizeError(PACKAGE_LIMITS.maxBytes + 1), /too large.*16 MB max/, "oversized packages are refused with the real limit");
+// Tampermonkey's own source contains "==UserScript==", so content sniffing a
+// JSON package used to misroute it to the userscript installer.
+assert.equal(isUserscriptUpload("tm-bundle.json", '{"manifest":{},"files":{"a.js":"// ==UserScript=="}}'), false, "JSON packages are not misread as userscripts");
+assert.equal(isUserscriptUpload("probe.user.js", '{"x":1}'), true, "a .user.js name wins over JSON-looking content");
+assert.equal(isUserscriptUpload("script.txt", "// ==UserScript==\n// @name X"), true, "plain userscript text is detected");
 {
   const files = { "_locales/en/messages.json": JSON.stringify({ by_name: { message: "by $name$ v$VERSION$", placeholders: { name: { content: "$1" }, version: { content: "$2" } } } }) };
   const ext = parseChromeManifest({ manifest_version: 3, name: "P", version: "1", default_locale: "en", action: {} }, files);

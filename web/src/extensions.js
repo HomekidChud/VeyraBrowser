@@ -1,7 +1,7 @@
 import { $, esc, hostOf, uid, load, save, settings, saveSettings, hooks, toast, openFloating, closeFloating, api, addLog, copyText, INCOGNITO } from "./core.js?v=8.53.1-session-query";
 import { dtCall, isRemote, onBridgeEvent } from "./bridge.js?v=8.36.0-workbench";
 import { hydrateRecords, toStorable, pruneFiles, loadAllFiles } from "./extension-store.js";
-import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, buildUserScriptSource, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS, packageSizeError } from "./extension-manifest.js?v=8.48.0-ext-panel";
+import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, buildUserScriptSource, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS, packageSizeError, isUserscriptUpload } from "./extension-manifest.js?v=8.48.0-ext-panel";
 import { loadPool, savePool } from "./server-pool.js?v=8.48.2-challenge";
 import { actionAvailability, actionBadge, extensionPins, pinExtension, safeExtensionIcon, sameChromePackage } from "./extension-actions.js?v=8.48.0-ext-panel";
 
@@ -1032,7 +1032,7 @@ async function loadManifestFile(file) {
   try {
     const sizeErr = packageSizeError(file.size); if (sizeErr) throw new Error(sizeErr);
     const text = await file.text();
-    if (/==UserScript==/i.test(text) || /\.user\.js$/i.test(file.name)) {
+    if (isUserscriptUpload(file.name, text)) {
       if (!settings.extensionDeveloperMode) throw new Error("Enable Developer mode before installing userscripts.");
       const v = normalizeUserscript(text); const cur = devExts(); const i = cur.findIndex(x => x.id === v.id); if (i >= 0) cur[i] = v; else cur.unshift(v);
       saveDev(cur.slice(0, 50)); hooks.scheduleSync?.(); applyAll(); renderExtensions(); return toast(`${v.name} installed`);

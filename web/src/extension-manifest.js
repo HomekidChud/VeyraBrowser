@@ -32,6 +32,16 @@ export const FOLDER_LIMITS = { maxFiles: 50000, maxFileKb: 512 * 1024, maxBinary
 // 16 MB covers Tampermonkey-class extensions (~6 MB) while still refusing
 // pathological uploads; the unpacked-folder path is governed by FOLDER_LIMITS.
 export const PACKAGE_LIMITS = { maxBytes: 16 * 1024 * 1024 };
+// Package files can legitimately contain the string "==UserScript==" (for
+// example Tampermonkey ships the marker in its own source). Sniffing the whole
+// file therefore misread a JSON extension bundle as a userscript and rejected
+// it for exceeding the userscript size cap. Trust a .user.js name, and only
+// content-sniff when the payload is clearly not JSON.
+export function isUserscriptUpload(name, text) {
+  if (/\.user\.js$/i.test(String(name || ""))) return true;
+  if (/^\s*[\[{]/.test(String(text || ""))) return false;
+  return /==UserScript==/i.test(String(text || ""));
+}
 export function packageSizeError(size) {
   if (!(size > PACKAGE_LIMITS.maxBytes)) return "";
   return `That package is too large (${Math.round(PACKAGE_LIMITS.maxBytes / 1048576)} MB max).`;
