@@ -7,6 +7,7 @@ import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1"
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
 import { initUI } from "./ui.js?v=8.48.2-challenge";
+import { chromiumExtensionPayloads } from "./extensions.js?v=8.48.0-ext-panel";
 import { maybeOfferRenew } from "./renew.js?v=8.36.0-workbench";
 import { accountDestination, GOOGLE_SIGN_IN, isSignInUrl, withGitHubSignupBookmark } from "./account-navigation.js?v=3";
 import { readVpnAvailability } from "./vpn-availability.js?v=1";
@@ -2219,6 +2220,12 @@ function hostNeedsRealBrowser(url) {
     // Hard Cloudflare/Turnstile sites that can never finish the check inside the
     // fast proxy. Keep them on the browser lane so they load first time.
     if (/(^|\.)(nowsecure\.nl|poxel\.io|pixel\.io|nopecha\.com)$/.test(h)) return true;
+    // Browser game portals and web MMO platforms. Their player boots a WebGL
+    // renderer inside a cross-origin frame and opens a WebSocket to the game
+    // server, so the fast proxy can show the store page but never the game:
+    // the embed posts to an origin the proxy owns, and challenge widgets inside
+    // it refuse to talk to us. Chromium runs the real thing.
+    if (/(^|\.)(bloxity\.io|poki\.com|crazygames\.com|y8\.com|miniclip\.com|krunker\.io|1v1\.lol|shellshock\.io|slither\.io|agar\.io|diep\.io|zombs\.royale|surviv\.io|moomoo\.io|venge\.io|evowars\.io|kirka\.io|territorial\.io|deep\.io|skribbl\.io|garticphone\.com|jklm\.fun|roblox\.com)$/.test(h)) return true;
   } catch {}
   return false;
 }
@@ -3096,9 +3103,13 @@ async function openBrowserSession(t, url, { background = false }, current) {
       return { ok: true };
     } catch (e) { if (!current()) return { stale: true }; if (e.code !== "BROWSER_SESSION_NOT_FOUND") { await stopBrowserSession(t); throw e; } t.browserSessionId = ""; }
   }
+  // Enabled Chrome extensions travel with the session so Chromium can load them
+  // natively; without this the browser lane only has the content-script shim.
+  const extensionPayload = await chromiumExtensionPayloads().catch(() => []);
+  const withExtensions = payload => (extensionPayload.length ? { ...payload, extensions: extensionPayload } : payload);
   let b;
   try {
-    b = await api("/api/browser/session", { json: { tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background, captureOnNavigate: true }, timeoutMs: 45000 });
+    b = await api("/api/browser/session", { json: withExtensions({ tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background, captureOnNavigate: true }), timeoutMs: 45000 });
   } catch (e) {
     if (!current()) return { stale: true };
 
@@ -3120,7 +3131,7 @@ async function openBrowserSession(t, url, { background = false }, current) {
     await new Promise(r => setTimeout(r, 150));
     if (!current()) return { stale: true };
     try {
-      b = await api("/api/browser/session", { json: { tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background, captureOnNavigate: true }, timeoutMs: 45000 });
+      b = await api("/api/browser/session", { json: withExtensions({ tabId: t.id, url: browserUrl, proxySessionId: sid, fastStart: !!background, captureOnNavigate: true }), timeoutMs: 45000 });
     } catch (e2) {
       if (!current()) return { stale: true };
       if (browserEngineUnavailable(e2)) {

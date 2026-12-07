@@ -1086,4 +1086,31 @@ export function initExtensions(b) {
   const boot = () => devExts().forEach(d => d.kind === "chrome" && d.enabled && startBackground(d));
   if (refs.length) loadAllFiles(refs).then(() => { chromeCache.clear(); applyAll(); renderExtensions(); boot(); }); else boot();
 }
+/**
+ * Chrome extensions to hand to a Chromium-lane tab.
+ *
+ * The Fast Proxy runs content scripts itself, but chrome.* APIs (storage,
+ * alarms, declarativeNetRequest, scripting, webRequest) only exist inside a
+ * real browser process. Sessions started through the browser lane send these
+ * packages down so the server can load them natively.
+ */
+export async function chromiumExtensionPayloads() {
+  const refs = load("veyra-dev-extensions", []).map(d => d?.filesRef).filter(Boolean);
+  if (refs.length) await loadAllFiles(refs);
+  const out = [];
+  let total = 0;
+  for (const d of devExts()) {
+    if (d?.kind !== "chrome" || d.enabled === false || d.filesMissing) continue;
+    const files = d.files && typeof d.files === "object" ? d.files : {};
+    const entries = Object.entries(files).filter(([, v]) => typeof v === "string" && v);
+    if (!entries.length) continue;
+    const size = entries.reduce((n, [, v]) => n + v.length, 0);
+    if (total + size > FOLDER_LIMITS.maxTotalKb * 1024) continue;
+    total += size;
+    out.push({ name: d.name || d.id, files: Object.fromEntries(entries) });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
 export { BUILTIN };
