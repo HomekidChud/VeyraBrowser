@@ -24,6 +24,25 @@ Python 3 is required for the installer itself. If Python is missing, the setup
 window tells you where to get it. Node is downloaded automatically on first
 run, so you do not need to install Node yourself.
 
+Share link
+----------
+When the relay starts it prints a share link. The setup window shows it, and
+it is saved to share-link.txt in the folder below. Open that link on another
+computer to run a relay for the same session without copying the code by hand.
+To print it again at any time:
+
+    python veyra_relay_windows.py --share
+
+See the relay's current status, including whether a browser was found to solve
+site security checks, with:
+
+    python veyra_relay_windows.py --status
+
+If a site such as neal.fun sits behind a Cloudflare "Just a moment" check, the
+relay solves it with a browser on this PC. The status output names the browser
+it found. If it says no browser was found, install Chrome or Edge, or set the
+VEYRA_RELAY_CHROME environment variable to a browser path.
+
 Where things live
 -----------------
 Everything is kept in %LOCALAPPDATA%\VeyraRelay:

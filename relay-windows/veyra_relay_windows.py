@@ -30,6 +30,8 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -215,12 +217,61 @@ def remove_autostart():
 
 def launch_background(node, script, config):
     args = relay_arguments(node, script, config)
-    log = open(log_path(), "ab")
+    # A fresh log per run so the share link and status we read back belong to
+    # the relay that is starting now, not one from a previous sign-in.
+    log = open(log_path(), "wb")
     kwargs = {"stdout": log, "stderr": log, "stdin": subprocess.DEVNULL}
     if is_windows():
         kwargs["creationflags"] = CREATE_NO_WINDOW
     process = subprocess.Popen(args, **kwargs)
+    log.close()
     return process
+
+
+def read_relay_output():
+    try:
+        return log_path().read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def find_share_link():
+    """The pairing link the relay prints, e.g. https://server/relay#code=...#secret=..."""
+    matches = re.findall(r"share\s+(https?://\S+)", read_relay_output())
+    return matches[-1] if matches else ""
+
+
+def capture_share_link(timeout=25.0):
+    """Wait for the relay to print its share link, then save it next to the config."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        link = find_share_link()
+        if link:
+            try:
+                (state_dir() / "share-link.txt").write_text(link + "\n", encoding="utf-8")
+            except OSError:
+                pass
+            return link
+        time.sleep(0.5)
+    return ""
+
+
+def show_relay_report(link):
+    """Print what the relay said, so a hidden background run is still visible."""
+    lines = [line for line in read_relay_output().splitlines() if line.strip()]
+    if lines:
+        print("Relay output:")
+        for line in lines[-12:]:
+            print(f"  {line}")
+        print()
+    if link:
+        print("Your share link (open it on another computer to relay for this same session):")
+        print(f"  {link}")
+        print()
+        print("It is also saved in share-link.txt in the VeyraRelay folder.")
+    else:
+        print("The relay is still starting. Run with --status or --share to read the")
+        print("share link once it has printed one.")
 
 
 def prompt_credentials(config):
@@ -259,12 +310,14 @@ def do_install(args):
     autostart = install_autostart(script_copy, pythonw_executable())
 
     process = launch_background(node, script, config)
+    link = capture_share_link()
     print()
     print("Veyra Relay is installed and running.")
     print(f"  Starts automatically at sign-in: {autostart}")
     print(f"  Log file: {log_path()}")
     print(f"  Running process id: {process.pid}")
     print()
+    show_relay_report(link)
     print("You can close this window. To stop it, run: --uninstall")
 
 
@@ -275,6 +328,8 @@ def do_run(args):
     node = ensure_node()
     script = ensure_relay_script()
     process = launch_background(node, script, config)
+    # Record the share link for this run without a console to print it to.
+    threading.Thread(target=capture_share_link, args=(30.0,), daemon=True).start()
     # Stay with the child so the relay keeps running for this sign-in session.
     return process.wait()
 
@@ -288,6 +343,15 @@ def do_status(args):
     print(f"Relay script: {'present' if relay_script_path().exists() else 'missing'}")
     print(f"Node: {node or 'not provisioned yet'}")
     print(f"Starts at sign-in: {'yes' if target and target.exists() else 'no'}")
+    link = find_share_link()
+    print(f"Share link: {link or 'not printed yet — is the relay running?'}")
+
+
+def do_share(args):
+    link = find_share_link()
+    if not link:
+        raise SystemExit("No share link yet. Start the relay first, then run --share again.")
+    print(link)
 
 
 def do_uninstall(args):
@@ -303,6 +367,7 @@ def main(argv=None):
     parser.add_argument("--run", action="store_true", help="run the relay (used at sign-in)")
     parser.add_argument("--status", action="store_true", help="show what is installed")
     parser.add_argument("--uninstall", action="store_true", help="stop starting at sign-in")
+    parser.add_argument("--share", action="store_true", help="print the relay's share link")
     parser.add_argument("--code", default="", help="relay code")
     parser.add_argument("--secret", default="", help="relay secret")
     parser.add_argument("--server", default="", help="Veyra server URL")
@@ -316,6 +381,8 @@ def main(argv=None):
         return do_status(args)
     if args.uninstall:
         return do_uninstall(args)
+    if args.share:
+        return do_share(args)
     parser.print_help()
     return 0
 

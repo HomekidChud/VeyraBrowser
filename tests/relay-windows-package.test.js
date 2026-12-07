@@ -40,6 +40,12 @@ assert.match(launcher, /def install_autostart/, "installs a sign-in entry");
 assert.match(launcher, /pythonw/, "uses pythonw so no console window appears at sign-in");
 // Credentials are validated before they ever reach a command line.
 assert.match(launcher, /\[A-Za-z0-9_-\]\{8,80\}/);
+// The relay prints the share/pairing link to its console, so the launcher has
+// to surface it rather than leaving it buried in a log file.
+assert.match(launcher, /def find_share_link/, "reads the share link the relay prints");
+assert.match(launcher, /def capture_share_link/, "captures the share link at startup");
+assert.match(launcher, /--share/, "offers a way to print the share link again");
+assert.match(launcher, /share-link\.txt/, "saves the share link next to the config");
 
 assert.match(relayCommand, /export const RELAY_WINDOWS_URL = "https:\/\/homekidchud\.github\.io\/VeyraBrowser\/downloads\/VeyraRelay-Windows\.zip"/);
 assert.match(settings, /Download for Windows/, "the relay card offers the Windows download");
