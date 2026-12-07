@@ -87,7 +87,8 @@ function bubble() {
     const value = input.value.trim();
     if (!value || !token) return;
     input.value = "";
-    addMessage({ from: "pet", text: value });
+    messages.push({ from: "pet", text: value, local: true });
+    renderLog();
     try { await api(`/api/perplexity/link/${encodeURIComponent(token)}/message`, { json: { from: "pet", text: value }, timeoutMs: 12000 }); }
     catch { addMessage({ from: "system", text: "Message could not be sent." }); }
   };
@@ -160,7 +161,13 @@ async function poll() {
     if (bubbleEl) bubbleEl.classList.toggle("on", connected);
     for (const event of data?.events || []) {
       cursor = Math.max(cursor, Number(event.id) || 0);
-      if (event.type === "message") addMessage({ from: event.from, text: event.text });
+      if (event.type === "message") {
+        if (event.from === "pet") {
+          const pending = messages.find(m => m.local && m.text === event.text);
+          if (pending) pending.local = false;
+          else addMessage({ from: "pet", text: event.text });
+        } else addMessage({ from: event.from, text: event.text });
+      }
       else if (event.type === "command") await runCommand(event);
     }
     renderSettings();
