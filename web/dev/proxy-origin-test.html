@@ -30,7 +30,7 @@
     b.onclick = function () {
       log.textContent = 'clicked at ' + new Date().toISOString().slice(11, 19);
       try {
-        parent.postMessage({ from: 'child', hit: 1 }, PARENT_ORIGIN);
+        parent.postMessage({ from: 'child', hit: 1 }, '*');
         log.textContent += '\npostMessage returned without throwing';
       } catch (e) {
         log.textContent += '\nthrew: ' + e.message;
