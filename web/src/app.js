@@ -1475,7 +1475,10 @@ function forgetStoredRelayCreds() {
 // claiming "Fast proxy" for a page the relay is about to fetch.
 function relayPending() {
   const code = String(state.session?.relayCode || "");
-  return !!code && relayHealth.code !== code;
+  const secret = String(state.session?.relaySecret || "");
+  // Without a secret the status call is never made, so there is no answer
+  // coming and nothing to wait for: the panel must not sit on "Checking relay…".
+  return !!code && !!secret && relayHealth.code !== code;
 }
 // Which engine carried this tab, for the site panel and anything else that has
 // to name it in words. One helper so the panel, the toolbar chip and the log

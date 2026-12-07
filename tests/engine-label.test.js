@@ -42,3 +42,9 @@ assert.match(uiSource, /<dt>Engine<\/dt><dd id="popEngine">\$\{engineMarkup\(eng
 assert.match(uiSource, /if \(engine\.pending\) \{/, "the panel refreshes a pending relay answer");
 assert.match(appSource, /function engineForTab\(t\) \{/, "the app exposes one engine answer per tab");
 assert.match(appSource, /engineForTab, relayPending, primeRelayHealth/, "the UI bridge can ask for both");
+assert.match(appSource, /return !!code && !!secret && relayHealth\.code !== code;/,
+  "a session with no relay secret is never left on \"Checking relay…\"");
+assert.match(uiSource, /function signInNote\(relayLane\) \{/,
+  "the sign-in sentence is derived from the engine answer, not frozen at open");
+assert.match(uiSource, /note\.textContent = signInNote\(now\.label === "Veyra Relay"\);/,
+  "a panel that corrects its engine corrects the sign-in sentence too");

@@ -649,6 +649,14 @@ function menuKeys(e) {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); btns[(i + (e.key === "ArrowDown" ? 1 : -1) + btns.length) % btns.length]?.focus(); }
 }
 
+// The sentence under the Engine row: which engine submits a sign-in form. Kept
+// next to the label so a panel that corrects its engine also corrects this.
+function signInNote(relayLane) {
+  return relayLane
+    ? "Sign-in pages stay on your Veyra Relay: the form is submitted from your computer, never through Veyra's engine."
+    : "Sign-in pages open in secure Chromium. Veyra does not submit sign-in forms through Fast Proxy; if Chromium is unavailable, sign-in is blocked until the Browser Lane is available.";
+}
+
 // The Engine row: a pill so a relay names itself in green instead of blending
 // into the value column like another kind of proxy.
 function engineMarkup(engine) {
@@ -679,7 +687,7 @@ async function openSiteInfo() {
     <dl class="kv"><dt>Engine</dt><dd id="popEngine">${engineMarkup(engine)}</dd><dt>Session</dt><dd>${s ? `${esc(s.id.slice(0, 8))} · ${fmtClock(B.sessionRemaining())} left` : "none"}</dd><dt>VPN</dt><dd>${B.state.vpn.connected ? esc(B.state.vpn.profile?.name || "connected") : "off"}</dd><dt>Cookies</dt><dd id="popCookies">…</dd></dl>
     <div class="s-card" style="margin-top:12px"><div class="s-row" style="padding:10px 12px;min-height:0"><div class="s-label"><b>Block trackers</b><span>For this session</span></div><div class="s-ctl"><input type="checkbox" class="switch" id="popTrackers" ${settings.blockTrackers ? "checked" : ""}></div></div></div>
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn ghost sm" id="popClear">Clear cookies</button>${originalSiteUrl(t.url) ? `<button class="btn ghost sm" id="popDirect">Site options</button>` : ""}<button class="btn ghost sm" id="popCopy">Copy URL</button></div>
-    <p class="pop-sub" style="margin-top:10px">${relayLane ? "Sign-in pages stay on your Veyra Relay: the form is submitted from your computer, never through Veyra's engine." : "Sign-in pages open in secure Chromium. Veyra does not submit sign-in forms through Fast Proxy; if Chromium is unavailable, sign-in is blocked until the Browser Lane is available."}</p>`, anchor, p => {
+    <p class="pop-sub" id="popSigninNote" style="margin-top:10px">${signInNote(relayLane)}</p>`, anchor, p => {
     p.querySelector("#popTrackers").onchange = async e => { settings.blockTrackers = e.target.checked; saveSettings(); try { await hooks.updateSessionPreferences?.(); hooks.applyExtensionsToTab?.(t); toast(e.target.checked ? "Trackers blocked. Reload to apply" : "Tracker blocking off", { action: () => B.reload(), actionLabel: "Reload" }); } catch (err) { e.target.checked = !e.target.checked; settings.blockTrackers = e.target.checked; saveSettings(); toast(`Couldn't change tracker blocking: ${err.message}`, { kind: "err" }); } };
     p.querySelector("#popClear").onclick = async () => { if (!s) return; try { const first = await api(`/api/session/${s.id}/cookies?domain=${encodeURIComponent(host.replace(/^www\./, ""))}`, { method: "DELETE" }); const second = host === host.replace(/^www\./, "") ? { deleted: 0 } : await api(`/api/session/${s.id}/cookies?domain=${encodeURIComponent(host)}`, { method: "DELETE" }); toast(`Cleared ${(first?.deleted || 0) + (second?.deleted || 0)} cookies`); closeFloating(); } catch (err) { toast(`Couldn't clear cookies: ${err.message}`, { kind: "err" }); } };
     p.querySelector("#popDirect")?.addEventListener("click", () => { closeFloating(); B.showSiteRecovery(t); });
@@ -688,8 +696,15 @@ async function openSiteInfo() {
     // opens at once, and replaces "Checking relay…" with the real answer.
     if (engine.pending) {
       const refresh = () => {
+        if (!p.isConnected) return;
+        const now = B.engineForTab?.(t) || engine;
         const el = p.querySelector("#popEngine");
-        if (el && p.isConnected) el.innerHTML = engineMarkup(B.engineForTab?.(t) || engine);
+        if (el) el.innerHTML = engineMarkup(now);
+        // The sign-in sentence follows the same answer: it said Chromium while
+        // the relay was unknown, and has to say the relay once it turns out to
+        // be carrying this page.
+        const note = p.querySelector("#popSigninNote");
+        if (note) note.textContent = signInNote(now.label === "Veyra Relay");
       };
       // Wait for the real answer rather than the short budget a navigation uses;
       // a timer repeats the check once in case that call was already in flight.
