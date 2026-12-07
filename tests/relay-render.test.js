@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { relayRenderDecision } from "../web/src/relay-escalation.js";
+
+// A page that needs a real browser in relay-only mode has exactly one correct
+// renderer: the visitor's own browser, driven by their relay. Hosted Chromium
+// answers from Veyra's address and a plain fetch cannot run the page at all.
+assert.equal(relayRenderDecision({ relayOnly: true, renderCapable: true, reason: "security-check" }), "render",
+  "a relay that can render takes over a security check");
+assert.equal(relayRenderDecision({ relayOnly: true, renderCapable: true, reason: "security-challenge" }), "render",
+  "both spellings of the check are covered");
+assert.equal(relayRenderDecision({ relayOnly: true, renderCapable: true, reason: "browser-required", hostNeedsBrowser: true }), "render",
+  "a host that needs Chromium is rendered by the relay too");
+assert.equal(relayRenderDecision({ relayOnly: true, renderCapable: true, explicitBrowser: true }), "render",
+  "an explicit browser request is honoured by the relay");
+assert.equal(relayRenderDecision({ relayOnly: true, renderCapable: false, reason: "security-check" }), "outdated",
+  "a relay program that cannot render is reported as out of date, not handed the page");
+assert.equal(relayRenderDecision({ relayOnly: true, renderCapable: true, reason: "security-check", alreadyTried: true }), "stay",
+  "a render that already ran for this load is not repeated");
+assert.equal(relayRenderDecision({ relayOnly: true, renderCapable: true, reason: "empty-spa-shell" }), "stay",
+  "a soft blank-shell hint does not open a browser");
+assert.equal(relayRenderDecision({ relayOnly: false, renderCapable: true, reason: "security-check" }), "stay",
+  "without a relay the usual Chromium path is untouched");
+assert.equal(relayRenderDecision(), "stay", "no arguments means no change");
+
+const appSource = fs.readFileSync(new URL("../web/src/app.js", import.meta.url), "utf8");
+const coreSource = fs.readFileSync(new URL("../web/src/core.js", import.meta.url), "utf8");
+const relaySource = fs.readFileSync(new URL("../../veyraserver/relay/veyra-relay.js", import.meta.url), "utf8");
+
+assert.match(coreSource, /if \(mode === "view" && opts\.render\) params\.push\("render=1"\)/,
+  "the render flag is a document-only proxy parameter");
+assert.match(appSource, /const relayRender = !laneOwnsTab && mode === "view" && !!tab\?\.relayRender && relayRendersPages\(\)/,
+  "only a relay-rendered tab on the primary lane asks the server to render");
+assert.match(appSource, /function relayRendersPages\(\) \{\n  return relayOnlyActive\(\) && \(relayHealth\.caps \|\| \[\]\)\.includes\("render"\);/,
+  "the client reads the render capability the relay advertises");
+assert.match(appSource, /function renderWithRelay\(t, url\) \{/,
+  "the tab re-requests its document through the relay's own browser");
+assert.match(appSource, /if \(relayOnlyActive\(\) && hostNeedsRealBrowser\(url\)\)/,
+  "a must-have-Chromium host renders on the first try instead of loading a dead proxy page");
+assert.match(relaySource, /if \(job && job\.kind === "render"\) return renderPage\(job\);/,
+  "the relay program handles a render job");
+assert.match(relaySource, /return BROWSER_MODE && !browserDisabled \? "render" : "";/,
+  "the relay advertises render only while its browser is usable");
+
+console.log("Relay render checks passed");

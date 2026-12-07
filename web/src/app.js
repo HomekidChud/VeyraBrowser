@@ -59,7 +59,7 @@ import { DIRECT_SITE_NOTICE, SLOW_PROXY_NOTICE, originalSiteUrl, proxyStatusNoti
 import { describeError, errorReportText, normalizeErrorCode } from "./error-codes.js?v=2";
 import { isXnxxVideoPage } from "./video-routing.js?v=1";
 import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
-import { keepProxyWithRelay, browserLaneAllowed } from "./relay-escalation.js?v=2";
+import { keepProxyWithRelay, browserLaneAllowed, relayRenderDecision } from "./relay-escalation.js?v=3";
 import { readRelayPairing } from "./relay-pairing.js?v=1";
 import { readRelayBridge, sendRelayToLocalBridge } from "./relay-bridge.js?v=1";
 import { siteHostKey, shouldLoadDirectly, rememberDirectSite, challengeDirectEligible } from "./direct-site.js?v=1";
@@ -1394,7 +1394,7 @@ async function serverChromiumAvailable() {
 }
 // Is a relay actually carrying this session right now? Cached briefly so a
 // page load does not ask once per challenge message.
-let relayHealth = { code: "", at: 0, connected: false, mode: "" };
+let relayHealth = { code: "", at: 0, connected: false, mode: "", caps: [] };
 async function relayConnectedForSession({ takeOver = true } = {}) {
   const code = String(state.session?.relayCode || "");
   const secret = String(state.session?.relaySecret || "");
@@ -1402,14 +1402,16 @@ async function relayConnectedForSession({ takeOver = true } = {}) {
   if (relayHealth.code === code && Date.now() - relayHealth.at < 20000) return relayHealth.connected;
   let connected = false;
   let mode = "";
+  let caps = [];
   try {
     const status = await api(`/api/relay/status?code=${encodeURIComponent(code)}`, {
       timeoutMs: 4000, headers: { "x-veyra-relay-secret": secret }, noFailover: true
     });
     connected = !!(status && status.connected);
     mode = String(status?.mode || "");
+    caps = Array.isArray(status?.caps) ? status.caps.map(value => String(value).toLowerCase()) : [];
   } catch { connected = false; }
-  relayHealth = { code, at: Date.now(), connected, mode };
+  relayHealth = { code, at: Date.now(), connected, mode, caps };
   // `takeOver: false` is for a caller that is itself mid-load for a tab: moving
   // that tab would start a second load of the same URL and the two would race.
   if (connected && takeOver) takeOverChromiumTabs();
@@ -1433,6 +1435,12 @@ async function primeRelayHealth(maxWaitMs = 250) {
 }
 function relayOnlyActive() {
   return relayHealth.connected === true && relayHealth.mode !== "fallback";
+}
+// Whether the running relay program can render a page in the visitor's own
+// browser. A program that predates that ability reports no caps, and the page
+// is left on Fast Proxy rather than silently sent to Veyra's hosted Chromium.
+function relayRendersPages() {
+  return relayOnlyActive() && (relayHealth.caps || []).includes("render");
 }
 // A relay that connects while a tab is already on the hosted Chromium lane has
 // to take that tab back. Chromium runs on the browser-lane server, from that
@@ -1466,23 +1474,31 @@ function takeOverChromiumTabs() {
     showFrameForTab(t);
   }
 }
+// Render a page in the visitor's own browser through the relay, inside the load
+// that is already running. The server remembers the host for this session, so
+// the escaped-path redirect and every link inside the site keep rendering on
+// the visitor's computer instead of dropping back to a fetch that a challenge
+// wall or a WebGL scene will not survive.
+function renderWithRelay(t, url) {
+  const frame = frameFor(t);
+  if (!frame) return false;
+  t.relayRender = true;
+  t.relayRenderLoad = t.pageLoad;
+  const sid = String(t.sessionId || state.session?.id || "");
+  if (!sid) return false;
+  if (activeTab() === t) setLoading(true, 55, `Rendering ${hostOf(url)} in your browser…`);
+  addLog("info", `${hostOf(url)} needs a real browser; your Veyra Relay is rendering it on your computer.`);
+  setFrameSrc(frame, tabProxyUrl(t, url, "view", sid, t.previousUrl || ""), t);
+  return true;
+}
 async function routeBrowserRequired(t, url, key, reason) {
   const frame = frameFor(t), load = t.pageLoad;
   const current = () => state.tabs.includes(t) && t.view === "page" && t.url === url
     && t.pageLoad === load && !t.localPage && !t.needsInitialLoad && !isRemote(t) && frameFor(t) === frame;
   if (!current()) return;
-  // A connected relay is the only exit for this session (the server refuses to
-  // fall back to a direct fetch, a VPN exit or hosted Chromium). Escalating the
-  // tab to the browser lane would therefore put the page back on Veyra's
-  // address, which is the one thing the relay exists to avoid.
-  if (relayOnlyActive()) {
-    addLog("info", `${hostOf(url)} asked for the browser lane (${reason || "browser-required"}); your Veyra Relay carries this session, so it stays on FAST_PROXY.`);
-    offerRecovery();
-    return;
-  }
-  t.compatFallbackTried ||= new Set();
-  if (t.compatFallbackTried.has(key)) return;
-  t.compatFallbackTried.add(key);
+  // Declared before any branch can use it: the relay branch below asks for a
+  // recovery notice, and a `const` defined further down threw a TDZ error the
+  // moment a relay-only session reached this function.
   const offerRecovery = () => {
     if (reason === "empty-spa-shell" && activeTab() === t && t.proxyRecoveryLoad !== load) {
       t.proxyRecoveryLoad = load;
@@ -1490,6 +1506,30 @@ async function routeBrowserRequired(t, url, key, reason) {
     }
   };
   const explicitBrowser = String(settings.runtime || "auto") === "browser";
+  // A connected relay is the only exit for this session (the server refuses to
+  // fall back to a direct fetch, a VPN exit or hosted Chromium). Escalating the
+  // tab to the browser lane would therefore put the page back on Veyra's
+  // address, which is the one thing the relay exists to avoid.
+  if (relayOnlyActive()) {
+    // A page that genuinely needs a browser is rendered by the relay's own
+    // browser, so it still comes from the visitor's connection; a relay program
+    // too old to render leaves the tab on Fast Proxy and says why.
+    const decision = relayRenderDecision({
+      relayOnly: true, renderCapable: relayRendersPages(), reason, explicitBrowser,
+      hostNeedsBrowser: hostNeedsRealBrowser(url), alreadyTried: t.relayRenderLoad === load
+    });
+    if (decision === "render") { renderWithRelay(t, url); return; }
+    if (decision === "outdated") {
+      addLog("warn", `${hostOf(url)} needs a real browser, and the relay program running on your computer cannot render pages yet — start the current relay from Settings → Veyra Relay so it loads the page on your machine instead of Veyra's engine.`);
+    } else {
+      addLog("info", `${hostOf(url)} asked for the browser lane (${reason || "browser-required"}); your Veyra Relay carries this session, so it stays on FAST_PROXY.`);
+    }
+    offerRecovery();
+    return;
+  }
+  t.compatFallbackTried ||= new Set();
+  if (t.compatFallbackTried.has(key)) return;
+  t.compatFallbackTried.add(key);
   // Only Cloudflare challenges and must-have-Chromium hosts may leave the fast proxy;
   // blank-shell/hydration/service-worker heuristics must never flip video sites.
   const securityReason = /^security-(check|challenge)$/.test(String(reason || ""));
@@ -1761,7 +1801,11 @@ function tabProxyUrl(tab, url, mode = "view", primarySessionId = "", from = "") 
   const siteKey = host => String(host || "").split(".").slice(-2).join(".");
   const sameChatGPTFlow = isChatGPTFlowHost(tab?.url) && isChatGPTFlowHost(tab?.browserLaneHost);
   const laneOwnsTab = !!tab?.browserLaneSessionId && (!tab.browserLaneHost || siteKey(hostOf(tab.url)) === siteKey(tab.browserLaneHost) || sameChatGPTFlow);
-  return proxyUrl(url, mode, laneOwnsTab ? tab.browserLaneSessionId : primarySessionId, from, laneOwnsTab ? BROWSER_API : API);
+  // A tab whose site needs a real browser, running on the relay, asks for the
+  // document to be rendered by the relay's own browser. Hosted Chromium never
+  // renders a relayed tab, so the flag only applies to the primary lane.
+  const relayRender = !laneOwnsTab && mode === "view" && !!tab?.relayRender && relayRendersPages();
+  return proxyUrl(url, mode, laneOwnsTab ? tab.browserLaneSessionId : primarySessionId, from, laneOwnsTab ? BROWSER_API : API, { render: relayRender });
 }
 function releaseBrowserLaneSession(tab) {
   const sessionId = tab?.browserLaneSessionId;
@@ -1879,7 +1923,7 @@ async function adoptRelayPairing() {
     if (!body?.paired) throw new ApiError("The server did not accept this pairing.", 0, "RELAY_PAIR_FAILED");
     session.relayCode = pairing.code;
     session.relaySecret = pairing.secret;
-    relayHealth = { code: "", at: 0, connected: false };
+    relayHealth = { code: "", at: 0, connected: false, mode: "", caps: [] };
     addLog("info", "Pairing link applied: this session uses the relay that is already running.");
     toast("Pairing link applied. This session browses through your relay.", { ms: 6000 });
     hooks.onSessionChanged?.();
@@ -2517,7 +2561,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   const resolvedDisplayUrl = suppliedDisplayUrl || t.sourceDisplayAliases.get(url) || (t.url === url ? validateSourceDisplayUrl(t.displayUrl, url, API_ORIGIN) : "");
   if (settings.autoStopPrevious && t.jobId && !t.done) stopJob(t.jobId).catch(() => {});
   if (t.poll) clearInterval(t.poll); t.poll = null; clearTimeout(t.browserPoll); clearTimeout(t.googleAuthValidationTimer); t.googleAuthValidationTimer = null; clearTimeout(t.loadGuard); clearTimeout(t.crawlerStartTimer); clearTimeout(t.combinedGraceTimer); t.crawlerStartTimer = null; t.combinedGraceTimer = null;
-  Object.assign(t, { url, displayUrl: resolvedDisplayUrl, view: "page", title: t.title && t.url && hostOf(t.url) === hostOf(url) ? t.title : hostOf(url), jobId: null, done: false, resources: [], links: [], selectedResource: -1, remoteLogIds: new Set(), readerOpen: false, requiresBrowser: false, youtubeEmbed: false, localPage: "", loading: true, browserStatus: "", loadStrategy: settings.runtime || "auto", renderWinner: "", challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false, chatGptNormalSamples: 0, chatGptProxyHandoff: false, errorCode: "", errorReport: "", googleAuthFlow: googleAuth ? createGoogleAuthFlow({ startUrl: url, returnOrigin: t.googleAuthReturnOrigin || "" }) : null });
+  Object.assign(t, { url, displayUrl: resolvedDisplayUrl, view: "page", title: t.title && t.url && hostOf(t.url) === hostOf(url) ? t.title : hostOf(url), jobId: null, done: false, resources: [], links: [], selectedResource: -1, remoteLogIds: new Set(), readerOpen: false, requiresBrowser: false, youtubeEmbed: false, localPage: "", loading: true, browserStatus: "", loadStrategy: settings.runtime || "auto", renderWinner: "", challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false, chatGptNormalSamples: 0, chatGptProxyHandoff: false, errorCode: "", errorReport: "", relayRender: false, relayRenderLoad: -1, googleAuthFlow: googleAuth ? createGoogleAuthFlow({ startUrl: url, returnOrigin: t.googleAuthReturnOrigin || "" }) : null });
   if (!settings.preserveLog) { t.console = []; t.network = []; }
   rejectTab(t.id); hooks.dt?.onNavigate(t);
   const active = activeTab() === t;
@@ -2572,13 +2616,20 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
 
   if (!current()) return;
   t.sessionId = session.id;
+  // A host known to need a real browser is rendered on the first try in
+  // relay-only mode, instead of loading a Fast Proxy page that cannot work and
+  // escalating from it afterwards.
+  if (relayOnlyActive() && hostNeedsRealBrowser(url)) {
+    if (relayRendersPages()) t.relayRender = true;
+    else addLog("warn", `${hostOf(url)} needs a real browser, and the relay program running on your computer cannot render pages yet — start the current relay from Settings → Veyra Relay.`);
+  }
   if (trackHistory) recordHistory(record?.kind || "page", url, record?.title || hostOf(url), session.id);
   let strategy = forceBrowser ? { key: "browser", proxy: false, crawler: false, browser: true, race: false }
     : (useMediaProxy || tiktokProxy) ? { key: "proxy", proxy: true, crawler: false, browser: false, race: false } : resolveStrategy(url);
   if (!current()) return;
   t.loadStrategy = strategy.key;
   t.done = true;
-  if (activeTab() === t) setLoading(true, 24, strategy.race ? "Starting fast page pipeline…" : strategy.browser ? "Starting Chromium…" : strategy.crawler ? "Loading page + warming required assets…" : "Loading through the fast proxy…");
+  if (activeTab() === t) setLoading(true, 24, strategy.race ? "Starting fast page pipeline…" : strategy.browser ? "Starting Chromium…" : strategy.crawler ? "Loading page + warming required assets…" : t.relayRender ? `Rendering ${hostOf(url)} in your browser…` : "Loading through the fast proxy…");
 
   const setProxyFrame = (frame, src) => {
     clearTimeout(t.proxySlowTimer);
@@ -2586,7 +2637,10 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
       if (!current() || frameFor(t) !== frame || isRemote(t) || t.proxyStatusLoad === load) return;
       if (activeTab() === t) showSiteRecovery(t, SLOW_PROXY_NOTICE);
       else t.pendingProxyNotice = { load, reason: SLOW_PROXY_NOTICE };
-    }, 18_000);
+      // A relay-rendered document is built by a real browser on the other end of
+      // the connection, which takes longer than a fetch; calling it "slow" while
+      // that browser paints would be wrong.
+    }, t.relayRender ? 60_000 : 18_000);
     setFrameSrc(frame, src, t);
   };
   const switchToFastProxy = (tab, targetUrl, sess, reason) => {

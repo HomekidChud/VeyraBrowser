@@ -354,12 +354,16 @@ export async function api(path, options = {}) {
     );
   } finally { clearTimeout(timer); detachExternal?.(); }
 }
-export function proxyUrl(url, mode = "view", sid = "", from = "", apiBase = API) {
+export function proxyUrl(url, mode = "view", sid = "", from = "", apiBase = API, opts = {}) {
   const base = apiBase + (mode === "resource" ? "/api/resource?url=" : mode === "download" ? "/api/download?url=" : "/api/view?url=") + encodeURIComponent(url);
   const params = [];
   if (sid) params.push(`sid=${encodeURIComponent(sid)}`);
 
   if (mode === "view" && from && /^https?:\/\//i.test(from)) params.push(`from=${encodeURIComponent(from)}`);
+  // render=1 asks the server to build this document in the visitor's own
+  // browser through their relay instead of fetching it as bytes. Only a
+  // document can be rendered, so the flag never travels on assets.
+  if (mode === "view" && opts.render) params.push("render=1");
   return params.length ? `${base}&${params.join("&")}` : base;
 }
 

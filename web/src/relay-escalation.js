@@ -26,3 +26,25 @@ export function keepProxyWithRelay({ relayConnected, reason } = {}) {
 export function browserLaneAllowed({ relayConnected } = {}) {
   return !relayConnected;
 }
+
+/**
+ * What to do when a page asks for a real browser while a relay carries the
+ * session. Hosted Chromium would answer from Veyra's address, and a plain fetch
+ * cannot run the page at all, so the only correct renderer is the visitor's own
+ * browser reached through the relay.
+ *
+ * Returns "render" when the relay should load the document itself, "outdated"
+ * when the running relay program cannot render yet (the tab stays on Fast Proxy
+ * and the visitor is told to update it), and "stay" for requests that were only
+ * a hint and never needed a renderer.
+ */
+export function relayRenderDecision({
+  relayOnly, renderCapable, reason, explicitBrowser, hostNeedsBrowser, alreadyTried
+} = {}) {
+  if (!relayOnly) return "stay";
+  const wantsRenderer = /^security-(?:check|challenge)$/.test(String(reason || ""))
+    || !!explicitBrowser || !!hostNeedsBrowser;
+  if (!wantsRenderer) return "stay";
+  if (alreadyTried) return "stay";
+  return renderCapable ? "render" : "outdated";
+}
