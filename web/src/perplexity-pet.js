@@ -12,6 +12,7 @@ let connected = false;
 let messages = [];
 let started = false;
 let panel = null;
+let sendChain = Promise.resolve();
 
 function readToken() {
   try { return String(localStorage.getItem(STORE) || ""); } catch { return ""; }
@@ -89,8 +90,11 @@ function bubble() {
     input.value = "";
     messages.push({ from: "pet", text: value, local: true });
     renderLog();
-    try { await api(`/api/perplexity/link/${encodeURIComponent(token)}/message`, { json: { from: "pet", text: value }, timeoutMs: 12000 }); }
-    catch { addMessage({ from: "system", text: "Message could not be sent." }); }
+    // Serialize sends so a quick burst arrives in the order it was typed.
+    sendChain = sendChain.then(async () => {
+      try { await api(`/api/perplexity/link/${encodeURIComponent(token)}/message`, { json: { from: "pet", text: value }, timeoutMs: 12000 }); }
+      catch { addMessage({ from: "system", text: "Message could not be sent." }); }
+    });
   };
   return wrap;
 }
