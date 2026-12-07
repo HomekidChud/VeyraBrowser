@@ -24,7 +24,9 @@ test("page paths keep their query string", () => {
   assert.match(manifest, /split\(\/\[\?#\]\/\)/);
   assert.match(manifest, /pages\[slot\] = \{ path, query,/);
   assert.match(runner, /init\.query/);
-  assert.match(extensions, /query: page\.query \|\| ""/);
+  assert.match(extensions, /query: opts\.query \|\| page\.query \|\| ""/);
+  assert.match(extensions, /hash: opts\.hash \|\| ""/);
+  assert.match(runner, /init\.hash/);
 });
 
 test("importScripts() is inlined so blob workers keep their shared files", () => {
