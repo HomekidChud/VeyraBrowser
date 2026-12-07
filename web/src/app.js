@@ -61,6 +61,7 @@ import { isXnxxVideoPage } from "./video-routing.js?v=1";
 import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
 import { keepProxyWithRelay, browserLaneAllowed } from "./relay-escalation.js?v=2";
 import { readRelayPairing } from "./relay-pairing.js?v=1";
+import { readRelayBridge, sendRelayToLocalBridge } from "./relay-bridge.js?v=1";
 import { siteHostKey, shouldLoadDirectly, rememberDirectSite, challengeDirectEligible } from "./direct-site.js?v=1";
 import { initPerplexityPet } from "./perplexity-pet.js?v=1";
 
@@ -1878,6 +1879,51 @@ async function adoptRelayPairing() {
     toast(`Pairing link refused: ${e.message}`, { ms: 8000 });
     return false;
   }
+}
+// A relay bridge launcher is read once too, and its query parameters are
+// removed so a refresh or a copied URL cannot replay the handoff.
+const relayBridgeFromLink = (() => {
+  const bridge = readRelayBridge(typeof location === "undefined" ? "" : location.search);
+  if (bridge) {
+    try {
+      const url = new URL(location.href);
+      url.searchParams.delete("veyra-relay-bridge");
+      url.searchParams.delete("veyra-relay-token");
+      history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+    } catch {}
+  }
+  return bridge;
+})();
+let relayBridgeDone = false;
+async function shareRelayWithLocalBridge() {
+  const bridge = relayBridgeFromLink;
+  if (!bridge || relayBridgeDone) return false;
+  let session = state.session;
+  if (!session) { try { session = await ensureSession(); } catch { return false; } }
+  if (!session) return false;
+  let code = String(session.relayCode || "");
+  let secret = String(session.relaySecret || "");
+  if (!code || !secret) {
+    // Same rule as the relay card: a cached code can outlive the server's
+    // record of it, so ask the server before handing anything to the launcher.
+    try {
+      const fresh = await api(`/api/session/${encodeURIComponent(session.id)}/relay`, { timeoutMs: 8000, noFailover: true });
+      code = String(fresh?.code || ""); secret = String(fresh?.secret || "");
+      session.relayCode = code; session.relaySecret = secret;
+    } catch { return false; }
+  }
+  if (!code || !secret) return false;
+  relayBridgeDone = true;
+  const sent = await sendRelayToLocalBridge(bridge, { code, secret });
+  if (sent) {
+    addLog("info", "Relay sent to the Veyra Relay on this PC.");
+    toast("This PC's relay got this session. It is starting now.", { ms: 7000 });
+    try { goRoute("/settings/vpn"); } catch {}
+  } else {
+    addLog("warn", "The Veyra Relay on this PC did not answer the browser handoff.");
+    toast("Could not reach the Veyra Relay on this PC. Start VeyraRelay-Restart.cmd and try again, or copy the command from this page.", { kind: "err", ms: 9000 });
+  }
+  return sent;
 }
 async function startNewSession() {
   const body = await createSessionWithWake();
@@ -5367,6 +5413,12 @@ async function boot() {
     renderTabs(); tickSession();
     applyRoute({ startup: true });
     applyStartup(params);
+    // The Windows launcher opens this tab to receive the session's relay, so a
+    // relay starts without anyone copying a code into a terminal.
+    if (relayBridgeFromLink) {
+      try { await shareRelayWithLocalBridge(); }
+      catch (e) { addLog("warn", `Relay handoff could not be completed: ${e.message}`); }
+    }
     $("veyraBootScreen")?.remove();
     void import("./devtools.js?v=8.44.10-diagnostics").then(module => module.initDevtools(B)).catch(error => addLog("warn", `Developer tools loaded later: ${error.message}`));
     startIncognitoAddressRotation();

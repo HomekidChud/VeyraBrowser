@@ -16,9 +16,13 @@ Install
 -------
 1. Extract this ZIP to any folder.
 2. Double-click VeyraRelay-Setup.bat.
-3. When it asks, paste the relay code and secret shown in Veyra under
-   Settings -> Veyra VPN -> Veyra Relay.
+3. Veyra opens in your browser. The page hands this computer the relay code for
+   the session it is on, so there is nothing to copy or paste.
 4. That is it. The relay starts now and again at every sign-in.
+
+If the browser does not open, the setup window prints a link you can paste into
+any browser on this PC. If you would rather type a code yourself, pass --code
+and --secret to the script; the browser is only the easier path.
 
 Python 3 is required for the installer itself. If Python is missing, the setup
 window tells you where to get it. Node is downloaded automatically on first
@@ -52,8 +56,12 @@ Everything is kept in %LOCALAPPDATA%\VeyraRelay:
   veyra_relay_windows.py  a private copy used at sign-in
   relay.log               what the relay prints while it runs
   relay.pid               the running relay, so stop/restart can find it
+  share-link.txt          the pairing link the relay printed
   VeyraRelay-Stop.cmd     double-click to stop the relay
   VeyraRelay-Restart.cmd  double-click to restart it
+
+--stop deletes config.json, relay.log, relay.pid, share-link.txt and
+veyra-relay.js. It keeps node\ and the launcher, so starting again is quick.
 
 No administrator rights are needed and nothing is written to Program Files.
 The config file is restricted to your Windows user account.
@@ -62,13 +70,19 @@ Stop or restart the relay
 -------------------------
 Two clickable files are created in the folder below when you install:
 
-    VeyraRelay-Stop.cmd      stop the relay that is running now
+    VeyraRelay-Stop.cmd      stop the relay and forget the saved pairing
     VeyraRelay-Restart.cmd   stop the old relay and start a fresh one
 
 From the extracted folder you can do the same with:
 
     python veyra_relay_windows.py --stop
     python veyra_relay_windows.py --restart
+
+Stop is a clean slate, not just a pause: it ends the relay, then deletes the
+saved code, the log and the share link, so nothing from the old run is left
+behind. The portable Node runtime is kept, because re-downloading it would only
+make the next start slower. The next start (or VeyraRelay-Restart.cmd) pairs
+again from your browser, so even after a full wipe there is no code to copy.
 
 Restart also downloads the latest relay script, so a fix on the server is
 picked up. If you have a new code from Settings, restart with it:

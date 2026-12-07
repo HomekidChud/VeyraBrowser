@@ -14,6 +14,9 @@ const launcher = readFileSync(new URL("../relay-windows/veyra_relay_windows.py",
 const relayCommand = readFileSync(new URL("../web/src/relay-command.js", import.meta.url), "utf8");
 const settings = readFileSync(new URL("../web/src/settings.js", import.meta.url), "utf8");
 const readme = readFileSync(new URL("../relay-windows/README.txt", import.meta.url), "utf8");
+const relayBridge = readFileSync(new URL("../web/src/relay-bridge.js", import.meta.url), "utf8");
+const appSource = readFileSync(new URL("../web/src/app.js", import.meta.url), "utf8");
+const appIndex = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 
 for (const [name, page] of [["root", rootDownload], ["web", webDownload]]) {
   assert.match(page, /id="veyra-relay"/, `${name} download page has the Windows relay card`);
@@ -59,6 +62,29 @@ assert.match(launcher, /replaced = stop_relay\(\)/, "installing again replaces t
 assert.match(launcher, /VeyraRelay-Stop\.cmd/, "creates a clickable stop file");
 assert.match(launcher, /VeyraRelay-Restart\.cmd/, "creates a clickable restart file");
 assert.match(launcher, /Running now/, "status says whether a relay is running");
+
+// Pairing by pasting a code is the step people skip, so the launcher asks the
+// browser for the session's relay instead. It listens only on this computer and
+// only accepts a request carrying the token it just generated.
+assert.match(launcher, /def pair_with_browser/, "gets the relay from the browser");
+assert.match(launcher, /127\.0\.0\.1/, "listens only on this computer");
+assert.match(launcher, /Access-Control-Allow-Private-Network/, "answers Chrome's local-network preflight");
+assert.match(launcher, /veyra-relay-bridge/, "opens the page with the handoff parameters");
+assert.match(readme, /nothing to copy/, "the README says there is nothing to copy");
+
+// Stop is a clean slate: it ends the relay and clears what described it, so a
+// stale code, log or share link cannot outlive it.
+assert.match(launcher, /def clear_saved_state/, "can delete the saved relay state");
+assert.match(launcher, /removed = clear_saved_state\(\)/, "--stop clears the saved state");
+assert.match(readme, /--stop deletes config\.json/, "the README says what stop deletes");
+
+// The page half of the handoff: it posts to loopback only when the URL carries
+// the token from that launch, and the CSP has to allow a loopback port.
+assert.match(relayBridge, /http:\/\/127\.0\.0\.1:/, "posts only to this computer");
+assert.match(relayBridge, /TOKEN_RE/, "requires the per-launch token");
+assert.match(appSource, /relay-bridge\.js/, "the app loads the bridge module");
+assert.match(appSource, /shareRelayWithLocalBridge/, "the app can hand the relay to the launcher");
+assert.match(appIndex, /connect-src[^;]*http:\/\/127\.0\.0\.1:\*/, "the page may reach a loopback port");
 assert.match(readme, /Stop or restart the relay/, "the README explains stop and restart");
 assert.match(readme, /--restart/, "the README shows the restart command");
 assert.match(launcher, /def capture_share_link/, "captures the share link at startup");

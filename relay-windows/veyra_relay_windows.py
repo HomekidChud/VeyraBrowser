@@ -14,28 +14,34 @@ Usage:
     veyra_relay_windows.py --install        Set up, start, and run at sign-in
     veyra_relay_windows.py --run            Run the relay (used at sign-in)
     veyra_relay_windows.py --status         Show what is installed and whether it is running
-    veyra_relay_windows.py --stop           Stop the relay that is running now
+    veyra_relay_windows.py --stop           Stop the relay and delete its saved code and log
     veyra_relay_windows.py --restart        Stop the old relay and start a fresh one
     veyra_relay_windows.py --uninstall      Stop starting it at sign-in
 
-The first install asks for the code and secret shown in Veyra under
-Settings -> Veyra VPN -> Veyra Relay, unless you pass --code and --secret.
+You do not copy the relay code. Setting up or restarting opens Veyra in your
+browser, and the page hands this computer the code for the session it is on.
+Pass --code and --secret only to skip the browser. --stop deliberately forgets
+the saved pairing and clears the log, so the next start pairs again.
 
 Everything it creates lives in %LOCALAPPDATA%\\VeyraRelay. Nothing is written
 to Program Files and no administrator rights are required.
 """
 
 import argparse
+import http.server
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
+import webbrowser
 import zipfile
 from pathlib import Path
 
@@ -44,6 +50,10 @@ RELAY_SCRIPT_URL = "https://raw.githubusercontent.com/HomekidChud/VeyraServer/ma
 NODE_VERSION = "v20.18.1"
 NODE_ZIP_URL = f"https://nodejs.org/dist/{NODE_VERSION}/node-{NODE_VERSION}-win-x64.zip"
 DEFAULT_SERVER = "https://veyraserver-xscy.onrender.com"
+# The page that can see this browser's session, and the only origin allowed to
+# hand credentials to the local listener.
+APP_URL = "https://homekidchud.github.io/VeyraBrowser/web/"
+PAGES_ORIGIN = "https://homekidchud.github.io"
 CREDENTIAL = re.compile(r"^[A-Za-z0-9_-]{8,80}$")
 CREATE_NO_WINDOW = 0x08000000
 
@@ -321,6 +331,134 @@ def stop_relay():
     return running
 
 
+def saved_state_files():
+    """Everything that describes a pairing or a past run.
+
+    The Node runtime is deliberately not in this list: it is a tool, not saved
+    state, and re-downloading it would make the next start slow for no reason.
+    """
+    return [
+        config_path(),
+        log_path(),
+        pid_path(),
+        relay_script_path(),
+        state_dir() / "share-link.txt",
+    ]
+
+
+def clear_saved_state():
+    """Delete the saved code, log, share link and downloaded relay script."""
+    removed = []
+    for path in saved_state_files():
+        try:
+            if path.exists():
+                path.unlink()
+                removed.append(path.name)
+        except OSError:
+            pass
+    return removed
+
+
+def pair_with_browser(timeout=240.0):
+    """Ask the browser for this session's relay instead of making anyone paste it.
+
+    The listener is bound to 127.0.0.1 on a random port and every request must
+    carry a token generated for this launch, so another page cannot feed the
+    launcher a code, and nothing is exposed beyond this computer.
+    """
+
+    token = secrets.token_urlsafe(24)
+    received = {}
+    finished = threading.Event()
+
+    class PairHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def cors(self):
+            origin = self.headers.get("Origin", "")
+            if origin == PAGES_ORIGIN:
+                self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "content-type")
+            # Chrome asks before letting a public page reach a loopback address.
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+
+        def reply(self, status, payload=b""):
+            self.send_response(status)
+            self.cors()
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            if payload:
+                self.wfile.write(payload)
+
+        def do_OPTIONS(self):
+            self.reply(204)
+
+        def do_POST(self):
+            parsed = urllib.parse.urlparse(self.path)
+            params = urllib.parse.parse_qs(parsed.query)
+            if parsed.path != "/pair" or params.get("token", [""])[0] != token:
+                self.reply(403, b'{"ok":false}')
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if length <= 0 or length > 4096:
+                self.reply(400, b'{"ok":false}')
+                return
+            try:
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (ValueError, OSError):
+                self.reply(400, b'{"ok":false}')
+                return
+            if not isinstance(body, dict):
+                self.reply(400, b'{"ok":false}')
+                return
+            code = str(body.get("code") or "").strip()
+            secret = str(body.get("secret") or "").strip()
+            if not valid_credentials(code, secret):
+                self.reply(422, b'{"ok":false}')
+                return
+            received["code"] = code
+            received["secret"] = secret
+            self.reply(200, b'{"ok":true}')
+            finished.set()
+
+    try:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), PairHandler)
+    except OSError as error:
+        print(f"Could not open a local handoff for the browser: {error}")
+        return None
+    port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"{APP_URL}?veyra-relay-bridge={port}&veyra-relay-token={token}"
+    print("Opening Veyra in your browser to get this session's relay automatically…")
+    print(f"  If nothing opens, paste this into your browser: {url}")
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+    deadline = time.time() + timeout
+    try:
+        while time.time() < deadline and not finished.is_set():
+            time.sleep(0.25)
+    except KeyboardInterrupt:
+        print("\nStopped waiting for the browser.")
+        return None
+    finally:
+        server.shutdown()
+        server.server_close()
+    if not received:
+        print("The browser did not send a relay code in time.")
+        return None
+    print("Got this session's relay from your browser.")
+    return {"code": received["code"], "secret": received["secret"]}
+
+
 def launch_background(node, script, config):
     args = relay_arguments(node, script, config)
     # A fresh log per run so the share link and status we read back belong to
@@ -402,10 +540,19 @@ def do_install(args):
         config["secret"] = args.secret.strip()
     if args.server:
         config["server"] = args.server.strip()
-    config = prompt_credentials(config)
+    if not valid_credentials(config.get("code"), config.get("secret")):
+        paired = pair_with_browser()
+        if paired:
+            config.update(paired)
+            print("Paired from your browser — no code to copy.")
+        elif sys.stdin is not None and sys.stdin.isatty():
+            config = prompt_credentials(config)
     config.setdefault("server", DEFAULT_SERVER)
     if not valid_credentials(config.get("code"), config.get("secret")):
-        raise SystemExit("That code or secret does not look right. Copy the whole command from Veyra and try again.")
+        raise SystemExit(
+            "No relay code arrived. Run this again and leave the Veyra tab open, "
+            "or pass --code and --secret."
+        )
 
     node = ensure_node()
     script = ensure_relay_script(force=True)
@@ -437,18 +584,21 @@ def do_install(args):
 
 
 def do_stop(args):
-    if stop_relay():
-        print("Stopped the running Veyra Relay.")
+    running = stop_relay()
+    removed = clear_saved_state()
+    print("Stopped the running Veyra Relay." if running else "No Veyra Relay was running.")
+    if removed:
+        print("Deleted the saved relay state: " + ", ".join(removed) + ".")
     else:
-        print("No Veyra Relay was running.")
-    print("It still starts at sign-in. Run --uninstall to turn that off too.")
+        print("There was no saved relay state to delete.")
+    print("The saved code, log and share link are gone, so nothing pairs with Veyra")
+    print("until this PC is paired again — starting it will ask your browser for a")
+    print("fresh code, so there is still nothing to copy.")
+    print("It still starts at sign-in; run --uninstall to turn that off too.")
     return 0
 
 
 def do_restart(args):
-    # Stop the old relay before starting a new one, so the new run owns the log
-    # and share link and two relays never share the same identity.
-    stop_relay()
     config = load_config()
     if args.code:
         config["code"] = args.code.strip()
@@ -457,9 +607,22 @@ def do_restart(args):
     if args.server:
         config["server"] = args.server.strip()
     config.setdefault("server", DEFAULT_SERVER)
+    # A stop clears the saved pairing, so a restart after one pairs again from
+    # the browser. Do that before stopping, so a refused handoff leaves the
+    # existing relay alone instead of taking it down for nothing.
     if not valid_credentials(config.get("code"), config.get("secret")):
-        raise SystemExit("No saved relay credentials. Run the installer again, or pass --code and --secret.")
+        paired = pair_with_browser()
+        if not paired:
+            raise SystemExit(
+                "No saved relay code and the browser did not send one. Run the "
+                "installer again, or pass --code and --secret."
+            )
+        config.update(paired)
+        print("Paired from your browser — no code to copy.")
     save_config(config)
+    # Stop the old relay before starting a new one, so the new run owns the log
+    # and share link and two relays never share the same identity.
+    stop_relay()
     node = ensure_node()
     # A restart refreshes the script too, so a fix on the server is picked up.
     script = ensure_relay_script(force=True)
@@ -477,7 +640,9 @@ def do_restart(args):
 def do_run(args):
     config = load_config()
     if not valid_credentials(config.get("code"), config.get("secret")):
-        raise SystemExit("No saved relay credentials. Run the installer again.")
+        # Sign-in has no console to read and no browser to ask: after a --stop
+        # there is deliberately nothing saved, so stay quiet until paired again.
+        return 0
     node = ensure_node()
     script = ensure_relay_script()
     # At sign-in a relay from a previous session may still be alive; replace it
