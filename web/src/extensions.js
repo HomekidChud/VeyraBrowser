@@ -428,7 +428,7 @@ function closeExtPage() {
   extPanel = null;
 }
 const PAGE_LS_KEY = "veyra-ext-page-ls";
-function openExtPage(d, slot) {
+function openExtPage(d, slot, opts = {}) {
   const rec = chromeRecord(d);
   const page = rec?.pages?.[slot];
   if (!page) { toast(`${d?.name || "Extension"} has no ${slot} page`, { kind: "warn" }); return false; }
@@ -466,7 +466,7 @@ function openExtPage(d, slot) {
     if (ev.source !== frame.contentWindow) return;
     const m = ev.data; if (!m || typeof m !== "object") return;
     if (m.__veyraPageReady) {
-      host.post({ __veyraPageInit: { localStorage: load(PAGE_LS_KEY, {})[d.id] || {}, html: page.html, css: page.css, scripts: page.scripts, assets: page.assets, path: page.path, query: page.query || "", shim: buildExtensionShim({ ...rec, id: d.id, resources: { ...(rec.resources || {}), ...(page.assets || {}) }, startReason: "startup" }) } });
+      host.post({ __veyraPageInit: { localStorage: load(PAGE_LS_KEY, {})[d.id] || {}, html: page.html, css: page.css, scripts: page.scripts, assets: page.assets, path: page.path, query: opts.query || page.query || "", hash: opts.hash || "", shim: buildExtensionShim({ ...rec, id: d.id, resources: { ...(rec.resources || {}), ...(page.assets || {}) }, startReason: "startup" }) } });
     } else if (m.__veyraPageSize) {
       if (popup) frame.style.height = `${Math.max(80, Math.min(600, Number(m.__veyraPageSize.h) || 240))}px`;
       else if (docked) frame.style.height = "100%";
@@ -618,6 +618,26 @@ function veyraTabGet(id) {
 function veyraTabCreate(props) {
   const p = props || {};
   let url = String(p.url || "");
+  // Extension UIs open their own packaged pages, e.g. Tampermonkey's
+  // "Create a new script" calls chrome.tabs.create with
+  // chrome-extension://<id>/options.html#nav=new-user-script. Those are not
+  // web URLs, so rejecting everything without http(s) made the menu item
+  // silently do nothing. Route them to the same in-app host used by the
+  // Options button, carrying the hash that selects the requested view.
+  const extUrl = /^chrome-extension:\/\/([^/]+)\/(.*)$/i.exec(url);
+  if (extUrl) {
+    const d = devExts().find(x => x.id === extUrl[1] && x.kind === "chrome");
+    if (!d) throw new Error("That extension page belongs to an extension that is not installed.");
+    if (!d.enabled) throw new Error(`${d.name} is disabled.`);
+    const [beforeHash, ...hashParts] = extUrl[2].split("#");
+    const [rawPath, ...queryParts] = beforeHash.split("?");
+    const path = decodeURIComponent(rawPath || "").replace(/^\/+/, "");
+    const rec = chromeRecord(d);
+    const slot = ["options", "popup", "sidepanel"].find(s => rec?.pages?.[s]?.path === path);
+    if (!slot) throw new Error(`${d.name} has no page at "${path.slice(0, 80)}".`);
+    openExtPage(d, slot, { hash: hashParts.join("#"), query: queryParts.join("?") });
+    return { id: 0, active: p.active !== false, focused: p.active !== false, url };
+  }
   if (url && !/^https?:/i.test(url)) throw new Error(`Invalid url: "${url.slice(0, 80)}" — Veyra extensions can only open http(s) pages.`);
   const t = B.newTab({ url, background: p.active === false });
   return tabInfo(t, B.state.tabs.indexOf(t));

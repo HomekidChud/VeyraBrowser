@@ -81,6 +81,10 @@
     // Many extensions pick the view from location.pathname (for example /options.html).
     var pagePath = "/" + String(init.path || "").replace(/^\/+/, "");
     if (init.query) pagePath += "?" + String(init.query).replace(/^\?/, "");
+    // chrome.tabs.create may target a view inside a packaged page, such as
+    // options.html#nav=new-user-script. The hash has to survive into the
+    // hosted frame or the extension's router stays on its default view.
+    if (init.hash) pagePath += "#" + String(init.hash).replace(/^#/, "");
     try { history.replaceState(null, "", pagePath); } catch (e) { try { console.error("EXT-PATH", e.message); } catch (x) {} }
     var doc = new DOMParser().parseFromString(String(init.html || ""), "text/html");
     document.title = doc.title || "Extension";
