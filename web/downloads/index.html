@@ -64,7 +64,12 @@
     #browser-extension .download { width: auto; margin: 6px 0; }
     footer { padding: 0 0 34px; color: #90a0bd; font-size: .9rem; }
     footer a { color: #c5d6fa; }
-    @media (max-width: 720px) { .shell { width: min(100% - 28px, 1100px); } .hero { padding-top: 43px; } .grid { grid-template-columns: 1fr; } .card { min-height: 0; padding: 25px; } }
+    .relay { display: grid; grid-template-columns: 1.5fr 1fr; gap: 24px; align-items: center; margin: 6px 0 24px; padding: 28px 30px; border: 1px solid var(--line); border-radius: 24px; background: linear-gradient(160deg, var(--panel-strong), var(--panel)); box-shadow: var(--shadow); }
+    .relay .eyebrow { margin: 0 0 8px; }
+    .relay h2 { margin: 0 0 8px; }
+    .relay p { margin: 0; color: var(--muted); line-height: 1.55; }
+    .relay-cta .download { margin-top: 0; }
+    @media (max-width: 720px) { .shell { width: min(100% - 28px, 1100px); } .hero { padding-top: 43px; } .grid { grid-template-columns: 1fr; } .card { min-height: 0; padding: 25px; } .relay { grid-template-columns: 1fr; padding: 25px; } }
   </style>
 </head>
 <body>
@@ -94,6 +99,18 @@
         <a class="download" href="https://github.com/HomekidChud/VeyraOS/releases/download/android-debug-2026-10-04/VeyraOS-debug.apk">Download VeyraOS APK <span aria-hidden="true">↓</span></a>
         <div class="meta"><span class="tag">Android 7.0+</span><span class="tag">v1.0 debug</span><span class="tag">4.1 MB</span></div>
       </article>
+    </section>
+
+    <section class="relay" id="veyra-relay" aria-labelledby="relay-title">
+      <div class="relay-copy">
+        <p class="eyebrow">Windows</p>
+        <h2 id="relay-title">Veyra Relay for Windows</h2>
+        <p>Run Veyra Relay on your PC so pages load from your own connection, and start it automatically every time you sign in. It fetches Node for you, then asks for the code and secret shown in Settings → Veyra VPN → Veyra Relay.</p>
+      </div>
+      <div class="relay-cta">
+        <a class="download" href="./VeyraRelay-Windows.zip" download="VeyraRelay-Windows.zip">Download for Windows <span aria-hidden="true">↓</span></a>
+        <div class="meta"><span class="tag">Windows 10/11</span><span class="tag">Python 3</span><span class="tag">Starts at sign-in</span></div>
+      </div>
     </section>
 
     <section class="notice" id="browser-extension" aria-labelledby="launcher-title">

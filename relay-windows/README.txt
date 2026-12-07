@@ -1,0 +1,56 @@
+Veyra Relay for Windows
+=======================
+
+Runs the Veyra Relay on this PC from your own internet connection, and starts
+it automatically every time you sign in to Windows.
+
+What it does
+------------
+Veyra Relay lets Veyra fetch pages through your computer's connection instead
+of its own. It runs the exact relay script Veyra ships, so streaming, WebSockets
+and browser challenge solving work the same as the documented command. This
+package adds two things the one-line command does not: it fetches a portable
+Node runtime for you, and it starts the relay at sign-in.
+
+Install
+-------
+1. Extract this ZIP to any folder.
+2. Double-click VeyraRelay-Setup.bat.
+3. When it asks, paste the relay code and secret shown in Veyra under
+   Settings -> Veyra VPN -> Veyra Relay.
+4. That is it. The relay starts now and again at every sign-in.
+
+Python 3 is required for the installer itself. If Python is missing, the setup
+window tells you where to get it. Node is downloaded automatically on first
+run, so you do not need to install Node yourself.
+
+Where things live
+-----------------
+Everything is kept in %LOCALAPPDATA%\VeyraRelay:
+  config.json             your relay code, secret and server
+  veyra-relay.js          the official relay script
+  node\...\node.exe       the portable Node runtime
+  veyra_relay_windows.py  a private copy used at sign-in
+  relay.log               what the relay prints while it runs
+
+No administrator rights are needed and nothing is written to Program Files.
+The config file is restricted to your Windows user account.
+
+Stop starting at sign-in
+------------------------
+Run this from the extracted folder:
+
+    python veyra_relay_windows.py --uninstall
+
+To stop a relay that is already running, sign out of Windows or end the
+node.exe process for Veyra Relay. You can also turn the relay off from
+Settings -> Veyra VPN in Veyra.
+
+Notes
+-----
+- The relay keeps working across browser reloads and server restarts while it
+  runs. Turning it off in Veyra stops it too.
+- Veyra Relay is a paid feature. If your plan does not include it, the relay
+  stops and explains why instead of retrying forever.
+- Treat your relay code and secret like a password: anyone who has them can
+  answer for that session.

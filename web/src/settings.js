@@ -4,7 +4,7 @@ import { changeStudioAppearance, studioMarkup, wireStudio } from "./studio.js?v=
 import { performanceMarkup } from "./velocity.js?v=2";
 import { STREAM_PRESETS, streamPreset, measureVeyraConnection } from "./remote-frames.js?v=1";
 import { settingsPins, settingSearchTerms, settingTextMatches } from "./settings-model.js?v=1";
-import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL } from "./relay-command.js?v=3";
+import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL, RELAY_WINDOWS_URL } from "./relay-command.js?v=4";
 import { BINDING_KEY_GROUPS, assignableBinding, buildShortcutBinding, shortcutClashes, storeShortcutKeys } from "./shortcuts-model.js?v=2";
 import { GUIDES } from "./settings-guides.js?v=2";
 import { SEARCH_PRIVACY, searchPrivacy } from "./search-privacy.js?v=1";
@@ -819,6 +819,7 @@ async function renderRelayCard() {
       <button class="btn ghost sm" data-act="copyRelayCommandWindows">Copy for Windows</button>
       <button class="btn ghost sm" data-act="copyRelayCommandTermux">Copy for Android (Termux)</button>
       <a class="btn ghost sm" href="${esc(RELAY_SCRIPT_URL)}" target="_blank" rel="noopener" download>Download script</a>
+      <a class="btn ghost sm" href="${esc(RELAY_WINDOWS_URL)}" target="_blank" rel="noopener" download>Download for Windows</a>
       ${creds.permanent ? `<button class="btn danger sm" data-act="revokeRelay">Turn off relay</button>` : ""}
     </div>
     <p class="muted small relay-note">${esc(relayStatusText(creds))} Paste it in Terminal on the machine whose connection the site should see. On a phone, install Termux and use the Android command; it installs Node if needed and the relay holds its own wake lock. The secret is masked here and copied in full. ${esc(relayLifetimeText(creds))}</p>`;

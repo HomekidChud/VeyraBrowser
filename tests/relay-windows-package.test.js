@@ -1,0 +1,47 @@
+/**
+ * The Windows relay download has to be real: the pages link to a ZIP that
+ * exists, the ZIP actually contains the installer and launcher, and the
+ * launcher keeps the two promises the button makes — it runs the official
+ * relay script and it starts at sign-in. These checks stay offline.
+ */
+
+import assert from "node:assert/strict";
+import { readFileSync, statSync } from "node:fs";
+
+const rootDownload = readFileSync(new URL("../downloads/index.html", import.meta.url), "utf8");
+const webDownload = readFileSync(new URL("../web/downloads/index.html", import.meta.url), "utf8");
+const launcher = readFileSync(new URL("../relay-windows/veyra_relay_windows.py", import.meta.url), "utf8");
+const relayCommand = readFileSync(new URL("../web/src/relay-command.js", import.meta.url), "utf8");
+const settings = readFileSync(new URL("../web/src/settings.js", import.meta.url), "utf8");
+
+for (const [name, page] of [["root", rootDownload], ["web", webDownload]]) {
+  assert.match(page, /id="veyra-relay"/, `${name} download page has the Windows relay card`);
+  assert.match(page, /href="\.\/VeyraRelay-Windows\.zip"/, `${name} page links to the Windows ZIP`);
+  assert.match(page, /Download for Windows/, `${name} page labels the Windows download`);
+}
+
+for (const location of ["../downloads/VeyraRelay-Windows.zip", "../web/downloads/VeyraRelay-Windows.zip"]) {
+  const url = new URL(location, import.meta.url);
+  assert.ok(statSync(url).size > 2048, `${location} is a real download`);
+  const zip = readFileSync(url);
+  assert.equal(zip.slice(0, 2).toString("latin1"), "PK", `${location} is a ZIP archive`);
+  for (const member of ["veyra_relay_windows.py", "VeyraRelay-Setup.bat", "README.txt"]) {
+    assert.ok(zip.includes(Buffer.from(member)), `${location} contains ${member}`);
+  }
+}
+
+// The launcher runs the relay Veyra ships rather than a second implementation.
+assert.match(launcher, /raw\.githubusercontent\.com\/HomekidChud\/VeyraServer\/main\/relay\/veyra-relay\.js/);
+assert.match(launcher, /--code/, "passes the pairing code through");
+assert.match(launcher, /--secret/, "passes the pairing secret through");
+// It starts at sign-in through the Startup folder, not a hidden service.
+assert.match(launcher, /Start Menu", "Programs", "Startup"|Start Menu.*Startup/);
+assert.match(launcher, /def install_autostart/, "installs a sign-in entry");
+assert.match(launcher, /pythonw/, "uses pythonw so no console window appears at sign-in");
+// Credentials are validated before they ever reach a command line.
+assert.match(launcher, /\[A-Za-z0-9_-\]\{8,80\}/);
+
+assert.match(relayCommand, /export const RELAY_WINDOWS_URL = "https:\/\/homekidchud\.github\.io\/VeyraBrowser\/downloads\/VeyraRelay-Windows\.zip"/);
+assert.match(settings, /Download for Windows/, "the relay card offers the Windows download");
+
+console.log("relay-windows-package: download, autostart and wiring checks passed");

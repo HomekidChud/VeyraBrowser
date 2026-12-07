@@ -6,6 +6,10 @@
 // until the relay is stopped or turned off.
 export const RELAY_SCRIPT_URL = "https://raw.githubusercontent.com/HomekidChud/VeyraServer/main/relay/veyra-relay.js";
 
+// Windows package that runs the relay at sign-in. It wraps the same script
+// above, so the link points at the one build the download pages hand out.
+export const RELAY_WINDOWS_URL = "https://homekidchud.github.io/VeyraBrowser/downloads/VeyraRelay-Windows.zip";
+
 const CREDENTIAL = /^[A-Za-z0-9_-]{8,80}$/;
 const MASK = "•";
 
