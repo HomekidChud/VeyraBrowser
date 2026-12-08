@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { readServerFile } from "./server-source.js";
 
 // A relay-rendered page is a document Veyra can read but not drive: a consent
 // wall's button, a cookie banner, a sign-up form all act on the tab on the
@@ -9,8 +10,8 @@ import fs from "node:fs";
 // session rather than to Veyra's engine.
 const appSource = fs.readFileSync(new URL("../web/src/app.js", import.meta.url), "utf8");
 const uiSource = fs.readFileSync(new URL("../web/src/ui.js", import.meta.url), "utf8");
-const relaySource = fs.readFileSync(new URL("../../veyraserver/relay/veyra-relay.js", import.meta.url), "utf8");
-const serverSource = fs.readFileSync(new URL("../../veyraserver/src/server.js", import.meta.url), "utf8");
+const relaySource = readServerFile("relay/veyra-relay.js");
+const serverSource = readServerFile("src/server.js");
 
 assert.match(appSource, /function relayCanPress\(\) \{\n  return relayOnlyActive\(\) && \(relayHealth\.caps \|\| \[\]\)\.includes\("act"\);/,
   "the app reads the press capability the relay advertises");
