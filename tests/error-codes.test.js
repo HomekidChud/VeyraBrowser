@@ -72,7 +72,10 @@ assert.equal(invalid.retry, false, "an invalid address is not retryable");
 
 const asset = describeError({ kind: "resource", url: "https://poxel.io/" });
 assert.equal(asset.code, "VEYRA_ERR_ASSET_BLOCKED");
-assert.match(asset.hint, /new tab/, "a blocked asset points at the direct path");
+assert.match(asset.hint, /relay/i, "a blocked asset points at the relay, which fetches it from the visitor's own computer");
+assert.match(asset.hint, /original site/, "the direct path stays an option");
+assert.doesNotMatch(asset.message, /cannot finish/i,
+  "a refused file is part of the page, not the whole page: the copy must not claim it cannot finish");
 
 // ---------- report ----------
 const report = errorReportText(forbidden, { app: "Veyra 8.36.0", at: new Date("2026-12-04T20:00:00Z") });

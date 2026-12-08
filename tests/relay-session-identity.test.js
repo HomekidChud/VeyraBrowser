@@ -9,13 +9,14 @@ const settingsSource = fs.readFileSync(new URL("../web/src/settings.js", import.
 // describe it, and the next session picks the same relay up.
 assert.match(appSource, /const RELAY_IDENTITY_KEY = "veyra-relay-identity";/,
   "the relay pairing is remembered outside the session object");
-assert.match(appSource, /function rememberRelayCreds\(session\) \{/, "the app can record a pairing");
+assert.match(appSource, /function rememberRelayCreds\(session, \{ paused \} = \{\}\) \{/, "the app can record a pairing, and whether the visitor paused it");
 assert.match(appSource, /if \(rememberRelayCreds\(state\.session\)\) addLog\("info", "Relay credentials kept for the next session/,
   "a session that carries a relay records it");
 assert.match(appSource, /if \(!ephemeral && storedRelayCreds\(\)\) addLog\("info", "Your Veyra Relay is still paired and still running/,
   "ending a session says the relay stays paired");
-assert.match(appSource, /rememberRelayCreds, storedRelayCreds, forgetStoredRelayCreds/,
-  "the UI bridge can read and clear the pairing");
+assert.match(appSource, /rememberRelayCreds, storedRelayCreds, forgetStoredRelayCreds, pauseStoredRelayCreds,/,
+  "the UI bridge can read, clear and pause the pairing");
+assert.match(appSource, /void keepStoredRelay\(\);/, "a new session re-binds the relay the visitor connected");
 
 assert.match(settingsSource, /async function storedRelayStatus\(stored\) \{/,
   "Settings can ask the relay about itself with no session");

@@ -553,9 +553,48 @@ async function act(a, el) {
         await api("/api/relay/revoke", { method: "POST", json: { code, secret }, timeoutMs: 10000 });
         session.relayCode = ""; session.relaySecret = ""; session.relayConnected = false;
         session.relayPermanent = false; session.relayExpiresAt = null;
+        B.forgetStoredRelayCreds?.();
         toast("Relay turned off. The next command you copy will be a new one.");
         await renderRelayCard();
       } catch (e) { toast(e?.message || "Could not turn the relay off", { kind: "err" }); }
+      return;
+    }
+    case "disconnectRelay": {
+      // Disconnecting is a decision, not a lost connection: the session stops
+      // using the relay, and it stays that way across sessions and reloads
+      // until the visitor connects one again. The credentials are kept so
+      // reconnecting is one click instead of a new command.
+      const session = B.state.session;
+      if (!session) return toast("Nothing to disconnect", { kind: "err" });
+      try {
+        await api(`/api/session/${encodeURIComponent(session.id)}/relay/unpair`, { method: "POST", json: {}, timeoutMs: 10000, noFailover: true });
+      } catch (e) { toast(e?.message || "Could not disconnect the relay", { kind: "err" }); }
+      for (const key of ["relayCode", "relaySecret"]) session[key] = "";
+      session.relayConnected = false; session.relayPermanent = false; session.relayExpiresAt = null;
+      B.pauseStoredRelayCreds?.(true);
+      toast("Relay disconnected. It stays off until you connect it again.", { ms: 6000 });
+      await renderRelayCard();
+      return;
+    }
+    case "reconnectRelay": {
+      const stored = B.storedRelayCreds?.();
+      if (!stored?.code || !stored?.secret) return toast("No relay to reconnect. Copy a command to start one.", { kind: "err" });
+      const session = B.state.session || await B.ensureSession();
+      if (!session) return toast("Start a session first", { kind: "err" });
+      try {
+        const body = await api(`/api/session/${encodeURIComponent(session.id)}/relay/pair`, {
+          json: { code: stored.code },
+          headers: { "x-veyra-relay-secret": stored.secret },
+          timeoutMs: 12000, noFailover: true
+        });
+        if (!body?.paired) throw new Error("The server did not accept this pairing.");
+        session.relayCode = stored.code; session.relaySecret = stored.secret;
+        session.relayConnected = true; session.relayPermanent = stored.permanent === true;
+        B.pauseStoredRelayCreds?.(false);
+        void B.primeRelayHealth?.(0);
+        toast("Relay connected. This session browses through your computer again.");
+        await renderRelayCard();
+      } catch (e) { toast(e?.message || "Could not reconnect the relay", { kind: "err" }); }
       return;
     }
     case "copyRelayCommandWindows": {
@@ -869,8 +908,12 @@ async function renderRelayCard() {
   // come from. The server hands back the live code (minting one if the account's
   // identity was lost), so what the visitor copies is accepted.
   const creds = await relayCredentials({ fresh: true });
+  const stored = B.storedRelayCreds?.() || null;
   if (!creds) {
-    el.innerHTML = `<p class="muted small">No relay is paired with this browser yet. Start a session, then copy the command below once — a signed-in relay keeps running when the session ends.</p>`;
+    el.innerHTML = stored?.paused
+      ? `<p class="muted small">Relay disconnected. It stays off across sessions and reloads until you connect it again — nothing switches back on by itself.</p>
+         <div class="relay-actions"><button class="btn primary sm" data-act="reconnectRelay">Connect relay</button></div>`
+      : `<p class="muted small">No relay is paired with this browser yet. Start a session, then copy the command below once — a signed-in relay keeps running when the session ends.</p>`;
     return;
   }
   const command = relayCommand(creds);
@@ -882,14 +925,16 @@ async function renderRelayCard() {
     <pre class="relay-command">${esc(maskRelaySecret(command))}</pre>
     <div class="relay-actions">
       <button class="btn primary sm" data-act="copyRelayCommand">Copy command</button>
+      <button class="btn ghost sm" data-act="openRelayOverview">Open relay overview</button>
       <button class="btn ghost sm" data-act="copyRelayCommandWindows">Copy for Windows</button>
       <button class="btn ghost sm" data-act="copyRelayCommandTermux">Copy for Android (Termux)</button>
       <button class="btn ghost sm" data-act="copyRelayShareLink">Copy share link</button>
       <a class="btn ghost sm" href="${esc(RELAY_SCRIPT_URL)}" target="_blank" rel="noopener" download>Download script</a>
       <a class="btn ghost sm" href="${esc(RELAY_WINDOWS_URL)}" target="_blank" rel="noopener" download>Download for Windows</a>
+      <button class="btn ghost sm" data-act="disconnectRelay">Disconnect relay</button>
       ${creds.permanent ? `<button class="btn danger sm" data-act="revokeRelay">Turn off relay</button>` : ""}
     </div>
-    <p class="muted small relay-note">${esc(relayStatusText(creds))} Paste it in Terminal on the machine whose connection the site should see. On a phone, install Termux and use the Android command; it installs Node if needed and the relay holds its own wake lock. The secret is masked here and copied in full. ${esc(relayLifetimeText(creds))}</p>`;
+    <p class="muted small relay-note">${esc(relayStatusText(creds))} This relay stays connected across sessions and reloads, and only Disconnect relay ends it. Paste it in Terminal on the machine whose connection the site should see. On a phone, install Termux and use the Android command; it installs Node if needed and the relay holds its own wake lock. The secret is masked here and copied in full. ${esc(relayLifetimeText(creds))}</p>`;
 }
 
 async function decodeVeyraNodeCode(input) {
