@@ -5403,7 +5403,13 @@ async function handleMessage(e) {
     // and the press is performed by the relay that carries the session, never
     // by Veyra's engine.
     if (!isVeyraFrameOrigin(e.origin)) return;
-    if (frameFor(t)?.contentWindow !== e.source) return;
+    // A consent wall usually lives in its own frame, and the app can only reach
+    // the top frame of the tab: a press reported from further inside counts when
+    // it names this tab's session and this tab's page.
+    const fromTabFrame = frameFor(t)?.contentWindow === e.source;
+    const insideTab = !!d.sessionId && d.sessionId === String(t.sessionId || state.session?.id || "") &&
+      canonical(d.url || "") === canonical(t.url || "");
+    if (!fromTabFrame && !insideTab) return;
     void pressOnRelay(t, d);
     return;
   }

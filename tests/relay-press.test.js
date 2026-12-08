@@ -18,8 +18,12 @@ assert.match(appSource, /type: "veyra:relay-act-mode", on: true/,
   "arming the page is what lets a click be handed to the relay");
 assert.match(appSource, /api\("\/api\/relay\/act", \{[\s\S]*?proxySessionId: sid/,
   "the press is made with the session's own credentials");
-assert.match(appSource, /if \(frameFor\(t\)\?\.contentWindow !== e\.source\) return;\n    void pressOnRelay\(t, d\);/,
-  "only the frame of the reporting tab may ask for a press");
+assert.match(appSource, /const fromTabFrame = frameFor\(t\)\?\.contentWindow === e\.source;/,
+  "the tab's own frame is the first source a press is accepted from");
+assert.match(appSource, /const insideTab = !!d\.sessionId && d\.sessionId === String\(t\.sessionId \|\| state\.session\?\.id \|\| ""\) &&/,
+  "a press from a consent frame inside the tab is accepted when it names that tab's session");
+assert.match(appSource, /if \(!fromTabFrame && !insideTab\) return;/,
+  "any other source is still ignored");
 assert.match(appSource, /void loadInTab\(t, canonical\(answer\?\.finalUrl \|\| ""\) \|\| url, \{ loadFrame: true \}\);/,
   "after the press the copy on screen is re-fetched from the relay");
 assert.match(uiSource, /id="popPress">Press on my computer</,
