@@ -1066,9 +1066,14 @@ function challengeNoticeCopy(notice) {
 function challengeNoticeBase(notice) {
   const host = hostOf(notice.url);
   if (notice.asset) {
+    // The page itself loaded; only some of its files were refused. Saying it
+    // "cannot finish" covered a working page with an error, and a relay fixes
+    // exactly this case, because the file then leaves from the visitor's own
+    // computer.
+    const relay = relayCommand();
     return {
-      title: "This site blocked its own files",
-      body: `${host} refused to send part of the page Veyra's proxy asked for, so it cannot finish loading here. Opening the original site loads it fully.`
+      title: "Some of this page's files were blocked",
+      body: `The page is open, but ${host} refused a file it needs${relay ? ", and this page may stay incomplete until your relay fetches it" : ", so part of it may stay blank"}. Opening the original site loads that part too.`
     };
   }
   if (notice.kind === "unreachable") {
@@ -1119,6 +1124,7 @@ function renderChallengeNotice() {
     el.innerHTML = `<svg class="challenge-notice-icon"><use href="#i-shield"/></svg>`
       + `<div class="challenge-notice-copy"><strong id="challengeNoticeTitle"></strong><span id="challengeNoticeText"></span></div>`
       + `<div class="challenge-notice-actions"><button type="button" class="btn sm primary hidden" id="challengeNoticeVerify">Verify in Chromium</button>`
+      + `<button type="button" class="btn sm hidden" id="challengeNoticeRelay">Fetch through my relay</button>`
       + `<button type="button" class="btn sm" id="challengeNoticeOpen">Open in new tab</button>`
       + `<button type="button" class="btn sm ghost" id="challengeNoticeRetry">Retry</button>`
       + `<button type="button" class="icon-btn sm" id="challengeNoticeClose" aria-label="Dismiss security check notice"><svg><use href="#i-x"/></svg></button></div>`;
@@ -1142,6 +1148,21 @@ function renderChallengeNotice() {
       dismissChallengeNotice(tab.id);
       void loadInTab(tab, current.url, { trackHistory: false });
     };
+    $("challengeNoticeRelay").onclick = () => {
+      const current = activeChallengeNotice(); if (!current) return;
+      const tab = state.tabs.find(x => x.id === current.tabId); if (!tab) return;
+      if (!storedRelayCreds()?.code) {
+        toast("Connect a relay in Settings → Veyra VPN → Veyra Relay, then retry.", { kind: "err", ms: 6000 });
+        return;
+      }
+      void (async () => {
+        pauseStoredRelayCreds(false);
+        if (!await keepStoredRelay()) { toast("Your relay is not answering right now.", { kind: "err", ms: 5000 }); return; }
+        dismissChallengeNotice(tab.id);
+        addLog("info", `Relay connected; reloading ${hostOf(current.url)} so it can fetch the refused files.`);
+        void loadInTab(tab, current.url, { trackHistory: false });
+      })();
+    };
     $("challengeNoticeClose").onclick = () => dismissChallengeNotice();
   }
   const copy = challengeNoticeCopy(notice);
@@ -1157,6 +1178,8 @@ function renderChallengeNotice() {
         .finally(() => { state.chromiumProbeInFlight = false; });
     }
   }
+  const relayBtn = $("challengeNoticeRelay");
+  if (relayBtn) relayBtn.classList.toggle("hidden", !(notice.asset && storedRelayCreds()?.code));
   $("challengeNoticeTitle").textContent = copy.title;
   $("challengeNoticeText").textContent = copy.body;
   el.classList.remove("hidden");
@@ -1399,7 +1422,15 @@ let relayHealth = { code: "", at: 0, connected: false, mode: "", caps: [] };
 async function relayConnectedForSession({ takeOver = true } = {}) {
   const code = String(state.session?.relayCode || "");
   const secret = String(state.session?.relaySecret || "");
-  if (!code || !secret) return false;
+  // A session with no relay (never paired, or disconnected) must not leave the
+  // old answer cached, or the chip and the site panel keep claiming "Relay".
+  if (!code || !secret) {
+    if (relayHealth.connected || relayHealth.code) {
+      relayHealth = { code: "", at: 0, connected: false, mode: "", caps: [] };
+      updateIdentity();
+    }
+    return false;
+  }
   if (relayHealth.code === code && Date.now() - relayHealth.at < 20000) return relayHealth.connected;
   let connected = false;
   let mode = "";
@@ -1461,11 +1492,15 @@ function relayCanPress() {
 // look disconnected. Keep what is needed to describe it, and reuse it when the
 // next session starts.
 const RELAY_IDENTITY_KEY = "veyra-relay-identity";
-function rememberRelayCreds(session) {
+function rememberRelayCreds(session, { paused } = {}) {
   const code = String(session?.relayCode || "");
   const secret = String(session?.relaySecret || "");
   if (!code || !secret) return false;
-  save(RELAY_IDENTITY_KEY, { code, secret, permanent: session.relayPermanent === true, at: Date.now() });
+  // `paused` is the visitor having pressed Disconnect. The credentials stay so
+  // one click reconnects them, but nothing re-applies them behind their back.
+  const previous = load(RELAY_IDENTITY_KEY, null) || {};
+  const keepPaused = paused === undefined ? previous.paused === true && previous.code === code : paused === true;
+  save(RELAY_IDENTITY_KEY, { code, secret, permanent: session.relayPermanent === true, paused: keepPaused, at: Date.now() });
   return true;
 }
 function storedRelayCreds() {
@@ -1474,6 +1509,68 @@ function storedRelayCreds() {
 }
 function forgetStoredRelayCreds() {
   remove(RELAY_IDENTITY_KEY);
+  return true;
+}
+// Disconnecting is a decision the visitor made, so it is remembered as one:
+// the credentials are kept (a reconnect is then one click and needs no new
+// command) but they stop being re-applied to new sessions.
+function pauseStoredRelayCreds(paused = true) {
+  const saved = load(RELAY_IDENTITY_KEY, null);
+  if (!saved || !saved.code) return false;
+  save(RELAY_IDENTITY_KEY, { ...saved, paused: paused === true, at: Date.now() });
+  return true;
+}
+
+let relayRebindBusy = false;
+// Give this session the relay the visitor already connected, if there is one.
+// The pairing endpoint is the same one a share link uses; it is quiet about
+// failure because a relay that has stopped is not an error worth a modal, and
+// the Settings card is where the visitor fixes it.
+async function keepStoredRelay() {
+  if (INCOGNITO || relayRebindBusy) return false;
+  const session = state.session;
+  const stored = storedRelayCreds();
+  if (!session || !stored || stored.paused === true) return false;
+  const already = String(session.relayCode || "") === stored.code && String(session.relaySecret || "") === stored.secret;
+  if (already && relayHealth.code === stored.code) return false;
+  if (already) { void primeRelayHealth(0); return true; }
+  relayRebindBusy = true;
+  try {
+    const body = await api(`/api/session/${encodeURIComponent(session.id)}/relay/pair`, {
+      json: { code: stored.code },
+      headers: { "x-veyra-relay-secret": stored.secret },
+      timeoutMs: 12000, noFailover: true
+    });
+    if (!body?.paired) return false;
+    session.relayCode = stored.code;
+    session.relaySecret = stored.secret;
+    session.relayPermanent = stored.permanent === true;
+    if (state.session === session) {
+      relayHealth = { code: "", at: 0, connected: false, mode: "", caps: [] };
+      rememberRelayCreds(session);
+      addLog("info", "Relay reconnected to this session; it stays connected until you disconnect it.");
+      hooks.onSessionChanged?.();
+      void primeRelayHealth(0);
+    }
+    return true;
+  } catch (e) {
+    addLog("warn", `Your relay could not be reconnected to this session: ${e.message}`);
+    return false;
+  } finally { relayRebindBusy = false; }
+}
+// Open the live relay view from wherever the visitor is looking: the session's
+// own credentials if it has them, otherwise the ones kept from the relay they
+// connected earlier.
+function openRelayView() {
+  const session = state.session;
+  const creds = session?.relayCode && session?.relaySecret
+    ? { code: String(session.relayCode), secret: String(session.relaySecret) }
+    : storedRelayCreds();
+  if (!creds?.code || !creds?.secret) {
+    toast("No relay to show yet. Connect one in Settings → Veyra VPN → Veyra Relay.", { kind: "err", ms: 6000 });
+    return false;
+  }
+  hooks.openRelayOverview?.(creds.secret, creds.code);
   return true;
 }
 
@@ -1952,6 +2049,11 @@ function adoptSession(body, resumed = false) {
   state.serverLimitMs = limit;
   state.session = { id: body.sessionId, startedAt: body.createdAt ? Date.parse(body.createdAt) : Date.now(), limitMs: limit, expiresAt: limit ? Date.now() + Number(body.remainingMs ?? limit) : Infinity, ephemeral: INCOGNITO || body.guest === true || !auth.user, relayCode: String(body.relay?.code || ""), relaySecret: String(body.relay?.secret || ""), relayPermanent: body.relay?.permanent === true, relayExpiresAt: body.relay?.expiresAt || null, controller: new AbortController() };
   if (rememberRelayCreds(state.session)) addLog("info", "Relay credentials kept for the next session: the relay keeps running when this one ends.");
+  // A relay that is running on the visitor's computer does not stop because a
+  // browsing session ended. Re-bind it to the new session without asking, so
+  // the connection survives a session expiring, a reload or an update. Only the
+  // Disconnect button removes it.
+  void keepStoredRelay();
   if (!INCOGNITO && auth.user) { save("veyra-live-session", { id: body.sessionId, startedAt: state.session.startedAt }); rememberTabSession(body.sessionId); claimSessionOwner(body.sessionId); }
   state.lastUserActivity = Date.now(); state.sessionWarned = {};
   addLog("info", `Session ${body.sessionId.slice(0, 8)} ${resumed ? "revisited" : "started"}${limit ? ` (${fmtClock(Number(body.remainingMs ?? limit))} remaining)` : ""}.`);
@@ -1985,7 +2087,7 @@ async function adoptRelayPairing() {
     if (!body?.paired) throw new ApiError("The server did not accept this pairing.", 0, "RELAY_PAIR_FAILED");
     session.relayCode = pairing.code;
     session.relaySecret = pairing.secret;
-    rememberRelayCreds(session);
+    rememberRelayCreds(session, { paused: false });
     relayHealth = { code: "", at: 0, connected: false, mode: "", caps: [] };
     addLog("info", "Pairing link applied: this session uses the relay that is already running.");
     toast("Pairing link applied. This session browses through your relay.", { ms: 6000 });
@@ -5428,6 +5530,25 @@ async function handleMessage(e) {
     };
     t.errorCode = state.challengeNotice.code;
     renderChallengeNotice();
+    // A file the site refused is the one refusal a relay actually fixes: the
+    // request leaves from the visitor's own computer, where the site hands the
+    // file over. Someone who already connected a relay therefore gets it put
+    // back to work and the page reloaded once, instead of being told to open
+    // the site somewhere else.
+    if (d.resource && !isRemote(t)) {
+      const assetKey = `${t.id}|${u}`;
+      t.assetRelayTried ||= new Set();
+      if (!t.assetRelayTried.has(assetKey) && storedRelayCreds()) {
+        t.assetRelayTried.add(assetKey);
+        void (async () => {
+          if (await relayConnectedForSession({ takeOver: false })) return;
+          if (!await keepStoredRelay()) return;
+          dismissChallengeNotice(t.id);
+          addLog("info", `${hostOf(u)} refused one of its own files; your relay fetched it instead.`);
+          void loadInTab(t, u, { trackHistory: false });
+        })();
+      }
+    }
     // Cloudflare only passes a check in a real browser, so hand the tab to the
     // browser lane instead of leaving the user staring at the proxy's copy of
     // the challenge. Non-Cloudflare notices (blocked, unreachable) stay as
@@ -5720,7 +5841,8 @@ export const B = {
   syncAdminAccess, syncSearchAuth, syncSearchPrivacy, canOpenAdminPanel, groupActiveTab: () => groupTab(activeTab()),
   performanceTabs, parkTab, setPerformanceMode, syncBackgroundDiagnostics, shiftActiveTab, toggleTabPin,
   engineForTab, relayPending, primeRelayHealth, relayCanPress, armRelayPress,
-  rememberRelayCreds, storedRelayCreds, forgetStoredRelayCreds
+  rememberRelayCreds, storedRelayCreds, forgetStoredRelayCreds, pauseStoredRelayCreds,
+  keepStoredRelay, openRelayView
 };
 hooks.B = B;
 initPerplexityPet();

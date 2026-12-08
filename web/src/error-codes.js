@@ -213,9 +213,9 @@ export const ERROR_CODES = {
     direct: true
   },
   VEYRA_ERR_ASSET_BLOCKED: {
-    title: "This site blocked its own files",
-    message: "The page loaded but the site refused to send part of what it needs, so it cannot finish.",
-    hint: "Opening the original site in a new tab loads it fully; the refusal is made on Veyra's network address.",
+    title: "Some of this page's files were blocked",
+    message: "The page loaded, but the site refused a file it needs, so part of the page may stay blank.",
+    hint: "A Veyra Relay fetches those files from your own computer; opening the original site also loads them.",
     retry: true,
     direct: true
   },
