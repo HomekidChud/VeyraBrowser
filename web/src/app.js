@@ -1447,6 +1447,13 @@ function relayOnlyActive() {
 function relayRendersPages() {
   return relayOnlyActive() && (relayHealth.caps || []).includes("render");
 }
+// Whether the relay can press and type in its own browser. A rendered document
+// can be read but not driven: a consent wall's button acts on the tab that
+// opened the page, not on the copy Veyra displays, so a click has to be handed
+// to the relay instead of happening here.
+function relayCanPress() {
+  return relayOnlyActive() && (relayHealth.caps || []).includes("act");
+}
 // The relay outlives the browsing session on purpose: the program on the
 // visitor's computer keeps polling, and a signed-in account's relay identity is
 // durable. Only the session object was holding the credentials, so ending a
@@ -4989,6 +4996,43 @@ function pageConsoleEntry(d, t) {
   };
 }
 
+// Ask the relay to press the point the visitor picks. The page on screen is
+// armed first (the runtime stops the click and reports it), so nothing happens
+// twice: the click that would have done nothing here becomes a press in the
+// visitor's own browser, from that browser's connection.
+function armRelayPress(tab) {
+  const t = tab || activeTab();
+  if (!t?.url) return;
+  if (!relayCanPress()) return toast(relayHealth.connected ? "Your relay is running without a browser, so it cannot press a page" : "Your relay is not connected to this session", { kind: "err" });
+  if (!relayIntoFrame(t, { type: "veyra:relay-act-mode", on: true })) return toast("This page cannot be pressed from your computer", { kind: "err" });
+  toast("Click the button you want your computer to press");
+}
+
+async function pressOnRelay(t, d) {
+  const sid = String(t?.sessionId || state.session?.id || "");
+  if (!sid) return toast("Start a session before pressing a page on your computer", { kind: "err" });
+  const url = canonical(d.url || t.url);
+  if (!url) return;
+  const label = String(d.label || "").slice(0, 80);
+  toast(`Your computer is pressing ${label ? `“${label}”` : "it"}…`);
+  try {
+    const answer = await api("/api/relay/act", {
+      method: "POST", proxySessionId: sid, timeoutMs: 90000,
+      body: {
+        sid, url, viewport: d.viewport, fields: d.fields || [], settleMs: 2000,
+        actions: [{ kind: "click", x: d.x, y: d.y, selector: String(d.selector || ""), text: label }]
+      }
+    });
+    // The press happened on the visitor's computer, so this copy is a stale
+    // snapshot: reload it from the relay, which now holds the consent cookie,
+    // the signed-in state or the account the form just created.
+    toast("Your computer pressed it", { action: () => armRelayPress(t), actionLabel: "Again" });
+    void loadInTab(t, canonical(answer?.finalUrl || "") || url, { loadFrame: true });
+  } catch (error) {
+    toast(`Couldn't press it on your computer: ${error.message}`, { kind: "err" });
+  }
+}
+
 function relayIntoFrame(tab, payload) {
   try { const f = frameFor(tab); if (!f?.contentWindow) return false; f.contentWindow.postMessage(payload, tabFrameOrigin(tab)); return true; } catch { return false; }
 }
@@ -5354,6 +5398,16 @@ async function handleMessage(e) {
     void loadInTab(popup, target, { loadFrame: true });
     return;
   }
+  if (d.type === "veyra:relay-act" && d.url) {
+    // The framed page reported a press. Only the frame of this tab may ask,
+    // and the press is performed by the relay that carries the session, never
+    // by Veyra's engine.
+    if (!isVeyraFrameOrigin(e.origin)) return;
+    if (frameFor(t)?.contentWindow !== e.source) return;
+    void pressOnRelay(t, d);
+    return;
+  }
+  if (d.type === "veyra:relay-act-armed") return;
   if (d.type === "veyra:challenge-page" && d.url) {
     const u = canonical(d.url);
     if (!u || t.view !== "page" || t.localPage) return;
@@ -5659,7 +5713,7 @@ export const B = {
   omniSuggest, classify, goRoute, showLanding, pageCommand, evaluate, prettyPrint, highlightCode, saveBookmarks, saveHistory, getOrCreateFrame, setLoading, toggleSplitScreen, showAccountOptions, showSiteRecovery,
   syncAdminAccess, syncSearchAuth, syncSearchPrivacy, canOpenAdminPanel, groupActiveTab: () => groupTab(activeTab()),
   performanceTabs, parkTab, setPerformanceMode, syncBackgroundDiagnostics, shiftActiveTab, toggleTabPin,
-  engineForTab, relayPending, primeRelayHealth,
+  engineForTab, relayPending, primeRelayHealth, relayCanPress, armRelayPress,
   rememberRelayCreds, storedRelayCreds, forgetStoredRelayCreds
 };
 hooks.B = B;

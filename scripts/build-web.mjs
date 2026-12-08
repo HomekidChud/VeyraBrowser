@@ -8,7 +8,11 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const web = path.join(root, "web");
 const outdir = path.join(web, "dist");
-const maxGzipBytes = 190 * 1024;
+// The budget covers one more capability than it used to: pressing a page in
+// the visitor's own relay browser (a consent wall's button acts on that
+// browser, not on the document Veyra displays), which costs a few hundred
+// gzip bytes of click plumbing. Everything else stays inside the old ceiling.
+const maxGzipBytes = 192 * 1024;
 const maxCssGzipBytes = 80 * 1024;
 
 await fs.rm(outdir, { recursive: true, force: true });

@@ -33,7 +33,7 @@ test("production app is loaded from a versioned minified bundle and preloaded", 
   assert.ok(fs.existsSync(appPath), "production bundle must exist in the deployable web directory");
   const bytes = fs.readFileSync(appPath);
   assert.ok(bytes.length > 0);
-  assert.ok(gzipSync(bytes, { level: 9 }).length <= 190 * 1024, "bundle must stay within the 190 KiB gzip budget");
+  assert.ok(gzipSync(bytes, { level: 9 }).length <= 192 * 1024, "bundle must stay within the 192 KiB gzip budget");
   const cssPath = path.join(web, "dist/app.css");
   assert.ok(fs.existsSync(cssPath), "aggregate production stylesheet must exist");
   const cssBytes = fs.readFileSync(cssPath);
