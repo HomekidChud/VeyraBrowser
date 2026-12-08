@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { relayRenderDecision } from "../web/src/relay-escalation.js";
+import { readServerFile } from "./server-source.js";
 
 // A page that needs a real browser in relay-only mode has exactly one correct
 // renderer: the visitor's own browser, driven by their relay. Hosted Chromium
@@ -25,7 +26,7 @@ assert.equal(relayRenderDecision(), "stay", "no arguments means no change");
 
 const appSource = fs.readFileSync(new URL("../web/src/app.js", import.meta.url), "utf8");
 const coreSource = fs.readFileSync(new URL("../web/src/core.js", import.meta.url), "utf8");
-const relaySource = fs.readFileSync(new URL("../../veyraserver/relay/veyra-relay.js", import.meta.url), "utf8");
+const relaySource = readServerFile("relay/veyra-relay.js");
 
 assert.match(coreSource, /if \(mode === "view" && opts\.render\) params\.push\("render=1"\)/,
   "the render flag is a document-only proxy parameter");
