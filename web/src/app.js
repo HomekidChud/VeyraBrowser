@@ -3624,6 +3624,13 @@ function syncSearchPrivacy() {
   if (t?.view === "search") void runSearch(t.searchQuery, 0, { tab: t });
   return true;
 }
+// Searches leave through the relay of the session the visitor is using. A
+// session only exists once something has been opened, so a search from a bare
+// new tab simply stays on Veyra's engine.
+function searchRelaySession() {
+  const t = activeTab();
+  return String(t?.sessionId || state.session?.id || "");
+}
 function loadWebMediaPreview(t, input, domain, scope, lang, privacy) {
   const preview = t.searchMedia = { request: new AbortController(), domain, batches: {} };
   const { signal } = preview.request;
@@ -3645,7 +3652,9 @@ function loadWebMediaPreview(t, input, domain, scope, lang, privacy) {
     const params = searchParams(input, category, lang);
     params.set("preview", "1");
     params.set("privacy", privacy);
-    void api(`/api/search/vertical?${params}`, { timeoutMs: 10500, signal })
+    const previewSid = searchRelaySession();
+    if (previewSid && settings.searchViaRelay !== false) params.set("sid", previewSid); else params.set("relay", "0");
+    void api(`/api/search/vertical?${params}`, { timeoutMs: 10500, signal, ...(previewSid ? { proxySessionId: previewSid } : {}) })
       .then(data => apply(category, data), () => apply(category, null));
   }
 }
@@ -3694,11 +3703,17 @@ async function runSearch(query, offset = 0, opts = {}) {
       }).catch(() => {});
     }
     const fetchResults = async () => {
+      // Relay mode sends the query down the visitor's relay, so a search leaves
+      // from the same connection as the pages. The session id plus its secret
+      // are what the server requires before it lets a request use a relay.
+      const searchSid = searchRelaySession();
+      const relayParams = searchSid && settings.searchViaRelay !== false ? { sid: searchSid } : { relay: "0" };
+      const relayOptions = searchSid ? { proxySessionId: searchSid } : {};
       const data = scope.invalid ? { provider: "none", results: [], siteFilter: { invalid: true }, more: false } : vertical
-      ? await api(`/api/search/vertical?${searchParams(query, source, lang, offset, t.searchData?.nextProvider || t.searchData?.provider)}&privacy=${privacy}${INCOGNITO ? "&incognito=1" : ""}`, { timeoutMs: 11500, signal })
+      ? await api(`/api/search/vertical?${searchParams(query, source, lang, offset, t.searchData?.nextProvider || t.searchData?.provider)}&privacy=${privacy}${INCOGNITO ? "&incognito=1" : ""}&${new URLSearchParams(relayParams)}`, { timeoutMs: 11500, signal, ...relayOptions })
       : source === "web"
       // An explicit publisher is already a scope; a fixed market can hide its pages.
-      ? await api(`/api/search/web?${new URLSearchParams({ q: query, offset, lang, privacy, feed: "1", ...(!entry.domain ? { region: SEARCH_REGION } : {}), ...(!entry.command && t.searchEngine ? { engine: t.searchEngine } : {}), ...(INCOGNITO ? { incognito: "1" } : {}) })}`, { timeoutMs: 20000, signal })
+      ? await api(`/api/search/web?${new URLSearchParams({ q: query, offset, lang, privacy, feed: "1", ...(!entry.domain ? { region: SEARCH_REGION } : {}), ...(!entry.command && t.searchEngine ? { engine: t.searchEngine } : {}), ...(INCOGNITO ? { incognito: "1" } : {}), ...relayParams })}`, { timeoutMs: 20000, signal, ...relayOptions })
       : await api(`/api/search?${new URLSearchParams({ q: terms, offset, limit: 10, region: SEARCH_REGION, privacy })}`, { signal });
       if (!Array.isArray(data?.results)) throw new ApiError("The server did not return search results.", 0, "API_INVALID_RESPONSE");
       return data;
@@ -4226,7 +4241,8 @@ function renderSearch() {
     : web && preferGoogle ? (googleIncluded ? "Includes Google results" : "No Google results from the API; showing Veyra sources")
     : web && !command && t.searchEngine === "google" && d.provider !== "google" && d.googleConfigured === false ? "Google API is not configured"
     : INCOGNITO && (source === "images" || source === "videos") ? "External thumbnails are off in incognito" : "";
-  meta.textContent = [domain ? `From ${domain}` : "", label, note].filter(Boolean).join(" · ");
+  const relayNote = d.viaRelay && web ? "Through your relay" : "";
+  meta.textContent = [domain ? `From ${domain}` : "", label, relayNote, note].filter(Boolean).join(" · ");
   const retry = '<button class="btn ghost sm" type="button" id="searchRetry">Try again</button>';
   const showMatch = !domain || terms !== `site:${domain}`;
   const previous = paintedSearch;

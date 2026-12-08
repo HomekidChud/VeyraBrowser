@@ -145,7 +145,7 @@ export const DEFAULT_SETTINGS = {
   sessionWarnings: true, autoRestartSession: false,
   downloadsOpenOnStart: true, downloadsMax: 200, historyMax: 1000,
   focusRings: false, linkUnderline: false,
-  runtime: "auto", pageEngine: "relay", confirmCloseWithCrawl: false, autoStopPrevious: true, requestTimeoutMs: 30000, browserFallback: true,
+  runtime: "auto", pageEngine: "relay", searchViaRelay: true, confirmCloseWithCrawl: false, autoStopPrevious: true, requestTimeoutMs: 30000, browserFallback: true,
   serverMode: "automatic", customServerUrl: "", customBrowserUrl: "", localServerUrl: "http://localhost:10000", localBrowserUrl: "", settingsVersion: 8,
   consoleVerbosity: "debug", devRefreshMs: 1500, crawlerGlobalConcurrency: 24, crawlerHostConcurrency: 6,
   devtoolsDock: "bottom", devtoolsSize: 0.42, preserveLog: false, captureBodies: true,
