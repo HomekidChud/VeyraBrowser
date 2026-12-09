@@ -227,6 +227,10 @@ export function resetSettings() { for (const k of Object.keys(settings)) delete 
 
 export const SEARCH_ENGINES = {
   veyra: { name: "Veyra Search", url: "" },
+  // Search runs through the Veyra Relay on this computer, so the engines see
+  // the visitor's own connection instead of Veyra's address. It is a lane, not
+  // a provider: the server still chooses the results, just fetches them here.
+  relay: { name: "Veyra Relay (my computer)", url: "", relay: true },
   duckduckgo: { name: "DuckDuckGo", url: "https://html.duckduckgo.com/html/?q=%s" },
   bing: { name: "Bing", url: "https://www.bing.com/search?q=%s" },
   brave: { name: "Brave Search", url: "https://search.brave.com/search?q=%s" },

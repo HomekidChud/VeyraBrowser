@@ -2,7 +2,7 @@ import {
   API, BROWSER_API, API_ORIGIN, BROWSER_API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
   settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin, sessionSecretFor,
   engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED, bootParam
-} from "./core.js?v=8.53.1-session-query";
+} from "./core.js?v=8.53.2-relay-search-engine";
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
@@ -1674,7 +1674,7 @@ async function routeBrowserRequired(t, url, key, reason) {
     // too old to render leaves the tab on Fast Proxy and says why.
     const decision = relayRenderDecision({
       relayOnly: true, renderCapable: relayRendersPages(), reason, explicitBrowser,
-      hostNeedsBrowser: hostNeedsRealBrowser(url), alreadyTried: t.relayRenderLoad === load
+      hostNeedsBrowser: relayNeedsRender(url), alreadyTried: t.relayRenderLoad === load
     });
     if (decision === "render") { renderWithRelay(t, url); return; }
     if (decision === "outdated") {
@@ -2563,6 +2563,13 @@ function hostNeedsRealBrowser(url) {
   } catch {}
   return false;
 }
+// Pages a relay can only carry by rendering them in this computer's own
+// browser. Google's search page is here for a different reason than the game
+// portals: a plain HTTP fetch of /search is answered with Google's "unusual
+// traffic" check, while the same URL opened in a real browser returns results.
+function relayNeedsRender(url) {
+  return hostNeedsRealBrowser(url) || isGoogleSearchUrl(url);
+}
 function inlineYouTubeAllowed() {
   return mediaDirectAllowed() && settings.youtubeInline !== false;
 }
@@ -2785,7 +2792,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   // A host known to need a real browser is rendered on the first try in
   // relay-only mode, instead of loading a Fast Proxy page that cannot work and
   // escalating from it afterwards.
-  if (relayOnlyActive() && hostNeedsRealBrowser(url)) {
+  if (relayOnlyActive() && relayNeedsRender(url)) {
     if (relayRendersPages()) t.relayRender = true;
     else addLog("warn", `${hostOf(url)} needs a real browser, and the relay program running on your computer cannot render pages yet — start the current relay from Settings → Veyra Relay.`);
   }
@@ -3702,7 +3709,7 @@ export function showSearch(query = "", { tab = null, push = true, pushHist = tru
   stopSearch(t);
   query = query.trim().slice(0, 600);
   const terms = searchEntry(query).query;
-  Object.assign(t, { view: "search", title: terms ? `${query} - Veyra Search` : "Veyra Search", url: "", favicon: "", searchQuery: query, searchData: null, searchMedia: null, searchCorrection: null, searchAnswer: null, searchLoading: !!terms, searchError: "", loading: false, browserSessionId: "", searchSource: searchCategory(source || t.searchSource || settings.searchSource), searchEngine: engine || (settings.searchEngine === "google" ? "google" : "") });
+  Object.assign(t, { view: "search", title: terms ? `${query} - Veyra Search` : "Veyra Search", url: "", favicon: "", searchQuery: query, searchData: null, searchMedia: null, searchCorrection: null, searchAnswer: null, searchLoading: !!terms, searchError: "", loading: false, browserSessionId: "", searchSource: searchCategory(source || t.searchSource || settings.searchSource), searchEngine: engine === "relay" ? "" : (engine || (settings.searchEngine === "google" ? "google" : "")) });
   if (pushHist) pushTabHistory(t, searchStateKey(query, t.searchSource));
   if (query) recordHistory("search", `veyra://search?q=${encodeURIComponent(query)}`, `${query} - Veyra Search`);
   renderTabs(); renderActive({ push });
@@ -3740,6 +3747,13 @@ function searchRelaySession() {
   const t = activeTab();
   return String(t?.sessionId || state.session?.id || "");
 }
+// The Relay search engine is an explicit choice to search from this computer, so
+// it overrides the convenience switch that otherwise lets pages stay on the
+// relay while search runs on Veyra's engine.
+function searchUsesRelay(tab = activeTab()) {
+  if (String(tab?.searchEngine || settings.searchEngine || "") === "relay") return true;
+  return settings.searchViaRelay !== false;
+}
 function loadWebMediaPreview(t, input, domain, scope, lang, privacy) {
   const preview = t.searchMedia = { request: new AbortController(), domain, batches: {} };
   const { signal } = preview.request;
@@ -3762,7 +3776,7 @@ function loadWebMediaPreview(t, input, domain, scope, lang, privacy) {
     params.set("preview", "1");
     params.set("privacy", privacy);
     const previewSid = searchRelaySession();
-    if (previewSid && settings.searchViaRelay !== false) params.set("sid", previewSid); else params.set("relay", "0");
+    if (previewSid && searchUsesRelay()) params.set("sid", previewSid); else params.set("relay", "0");
     void api(`/api/search/vertical?${params}`, { timeoutMs: 10500, signal, ...(previewSid ? { proxySessionId: previewSid } : {}) })
       .then(data => apply(category, data), () => apply(category, null));
   }
@@ -3816,13 +3830,13 @@ async function runSearch(query, offset = 0, opts = {}) {
       // from the same connection as the pages. The session id plus its secret
       // are what the server requires before it lets a request use a relay.
       const searchSid = searchRelaySession();
-      const relayParams = searchSid && settings.searchViaRelay !== false ? { sid: searchSid } : { relay: "0" };
+      const relayParams = searchSid && searchUsesRelay(t) ? { sid: searchSid } : { relay: "0" };
       const relayOptions = searchSid ? { proxySessionId: searchSid } : {};
       const data = scope.invalid ? { provider: "none", results: [], siteFilter: { invalid: true }, more: false } : vertical
       ? await api(`/api/search/vertical?${searchParams(query, source, lang, offset, t.searchData?.nextProvider || t.searchData?.provider)}&privacy=${privacy}${INCOGNITO ? "&incognito=1" : ""}&${new URLSearchParams(relayParams)}`, { timeoutMs: 11500, signal, ...relayOptions })
       : source === "web"
       // An explicit publisher is already a scope; a fixed market can hide its pages.
-      ? await api(`/api/search/web?${new URLSearchParams({ q: query, offset, lang, privacy, feed: "1", ...(!entry.domain ? { region: SEARCH_REGION } : {}), ...(!entry.command && t.searchEngine ? { engine: t.searchEngine } : {}), ...(INCOGNITO ? { incognito: "1" } : {}), ...relayParams })}`, { timeoutMs: 20000, signal, ...relayOptions })
+      ? await api(`/api/search/web?${new URLSearchParams({ q: query, offset, lang, privacy, feed: "1", ...(!entry.domain ? { region: SEARCH_REGION } : {}), ...(!entry.command && t.searchEngine && t.searchEngine !== "relay" ? { engine: t.searchEngine } : {}), ...(INCOGNITO ? { incognito: "1" } : {}), ...relayParams })}`, { timeoutMs: 20000, signal, ...relayOptions })
       : await api(`/api/search?${new URLSearchParams({ q: terms, offset, limit: 10, region: SEARCH_REGION, privacy })}`, { signal });
       if (!Array.isArray(data?.results)) throw new ApiError("The server did not return search results.", 0, "API_INVALID_RESPONSE");
       return data;

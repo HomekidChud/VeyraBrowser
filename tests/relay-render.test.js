@@ -36,8 +36,15 @@ assert.match(appSource, /function relayRendersPages\(\) \{\n  return relayOnlyAc
   "the client reads the render capability the relay advertises");
 assert.match(appSource, /function renderWithRelay\(t, url\) \{/,
   "the tab re-requests its document through the relay's own browser");
-assert.match(appSource, /if \(relayOnlyActive\(\) && hostNeedsRealBrowser\(url\)\)/,
+assert.match(appSource, /if \(relayOnlyActive\(\) && relayNeedsRender\(url\)\)/,
   "a must-have-Chromium host renders on the first try instead of loading a dead proxy page");
+// Google answers a plain fetch of /search with its "unusual traffic" page, so a
+// relay carrying the session renders that one address too — but only through the
+// relay list, so ordinary Google traffic is not sent to hosted Chromium.
+assert.match(appSource, /function relayNeedsRender\(url\) \{\n  return hostNeedsRealBrowser\(url\) \|\| isGoogleSearchUrl\(url\);\n\}/,
+  "a Google search page is relay-rendered alongside the Chromium-only hosts");
+assert.match(appSource, /hostNeedsBrowser: relayNeedsRender\(url\)/,
+  "the render decision is told a Google search needs a browser");
 assert.match(relaySource, /if \(job && job\.kind === "render"\) return renderPage\(job\);/,
   "the relay program handles a render job");
 assert.match(relaySource, /function relayCaps\(\) \{\n(?:.|\n)*?if \(!BROWSER_MODE \|\| browserDisabled\) return "";\n(?:.|\n)*?return "render(?:,act)?";/,
