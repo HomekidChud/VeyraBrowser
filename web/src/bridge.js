@@ -1,4 +1,4 @@
-import { api, API_ORIGIN, uid } from "./core.js?v=8.55.0-train-help";
+import { api, API_ORIGIN, uid } from "./core.js?v=8.56.0-relay-search";
 
 const pending = new Map();
 const listeners = new Set();
