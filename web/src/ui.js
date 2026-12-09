@@ -489,7 +489,10 @@ function renderNtpSession(left = B?.sessionRemaining()) {
   const ring = box.querySelector(".timer-ring"); ring.style.setProperty("--off", off); ring.querySelector("span").textContent = fmtClock(s ? left : limit);
   ring.querySelector("circle").style.stroke = s && left <= 10000 ? "var(--err)" : s && left <= 30000 ? "var(--warn)" : "";
   box.querySelector(".ntp-s-title").textContent = s ? "Session running" : "No session yet";
-  box.querySelector(".ntp-s-sub").textContent = s ? `ID ${s.id.slice(0, 8)} · deleted at 0:00` : `A ${fmtClock(limit)} session starts when you open a site.`;
+  // This said "deleted at 0:00" on a session that was running, which reads as
+  // if the browser had just thrown the session away. Say what is true: how long
+  // is left.
+  box.querySelector(".ntp-s-sub").textContent = s ? `ID ${s.id.slice(0, 8)} · ends in ${fmtClock(left)}` : `A ${fmtClock(limit)} session starts when you open a site.`;
   box.querySelector("#ntpStart").classList.toggle("hidden", !!s);
   $("ntpEnd").classList.toggle("hidden", !s);
 }
