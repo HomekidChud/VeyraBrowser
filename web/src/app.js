@@ -1304,6 +1304,19 @@ function localFrameDocument(frame) {
 }
 function onFrameLoad(t) {
   if (state.challengeNotice?.tabId === t.id && Date.now() - state.challengeNotice.at > 4000) dismissChallengeNotice(t.id);
+  // A sign-in running through the relay is a snapshot: typing and clicking in
+  // it do nothing unless the relay's browser is armed to receive them. Arm on
+  // every document the flow lands on, so "Next", "Continue" and the password
+  // field behave the way they would on the visitor's own screen.
+  if (t.relaySignin && state.tabs.includes(t) && t.view === "page") {
+    if (!isSignInUrl(t.url) && !isSignInUrl(t.displayUrl || "")) {
+      t.relaySignin = false;
+      if (accountNotice?.key === "relay-signin") { accountNotice.dismiss?.(); accountNotice = null; }
+    } else if (relayCanPress()) {
+      armRelayPress(t, { silent: true });
+      showAccountNotice("relay-signin", "Signing in on your computer — clicks and typed text happen in your own browser, not on this copy.");
+    }
+  }
   if (t.localPage === "tiktok" && state.tabs.includes(t) && t.view === "page") {
     const frame = frameFor(t), doc = localFrameDocument(frame), load = t.pageLoad, url = t.url;
     if (doc?.URL !== tiktokPlayerPage()) return;
@@ -2681,7 +2694,7 @@ function openCrawl(t, url, session, enabled = true) {
     return null;
   }).finally(() => { if (t.crawlToken === token) t.crawlToken = null; });
 }
-async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser = false, requireBrowser = false, displayUrl = "", trackHistory = true, skipTikTokPlayer = false, useMediaProxy = false, allowAccount = false, googleAuth = false } = {}) {
+async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser = false, requireBrowser = false, displayUrl = "", trackHistory = true, skipTikTokPlayer = false, useMediaProxy = false, allowAccount = false, googleAuth = false, relaySignin = false } = {}) {
   t.needsInitialLoad = false;
   t.velocityState = ""; t.pendingNavigation = null; t.queuedCrawler = null; t.crawlToken = null;
   if (!allowAccount && interceptAccount(url, t.url)) return;
@@ -2744,7 +2757,7 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   const resolvedDisplayUrl = suppliedDisplayUrl || t.sourceDisplayAliases.get(url) || (t.url === url ? validateSourceDisplayUrl(t.displayUrl, url, API_ORIGIN) : "");
   if (settings.autoStopPrevious && t.jobId && !t.done) stopJob(t.jobId).catch(() => {});
   if (t.poll) clearInterval(t.poll); t.poll = null; clearTimeout(t.browserPoll); clearTimeout(t.googleAuthValidationTimer); t.googleAuthValidationTimer = null; clearTimeout(t.loadGuard); clearTimeout(t.crawlerStartTimer); clearTimeout(t.combinedGraceTimer); t.crawlerStartTimer = null; t.combinedGraceTimer = null;
-  Object.assign(t, { url, displayUrl: resolvedDisplayUrl, view: "page", title: t.title && t.url && hostOf(t.url) === hostOf(url) ? t.title : hostOf(url), jobId: null, done: false, resources: [], links: [], selectedResource: -1, remoteLogIds: new Set(), readerOpen: false, requiresBrowser: false, youtubeEmbed: false, localPage: "", loading: true, browserStatus: "", loadStrategy: settings.runtime || "auto", renderWinner: "", challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false, chatGptNormalSamples: 0, chatGptProxyHandoff: false, errorCode: "", errorReport: "", relayRender: false, relayRenderLoad: -1, googleAuthFlow: googleAuth ? createGoogleAuthFlow({ startUrl: url, returnOrigin: t.googleAuthReturnOrigin || "" }) : null });
+  Object.assign(t, { url, displayUrl: resolvedDisplayUrl, view: "page", title: t.title && t.url && hostOf(t.url) === hostOf(url) ? t.title : hostOf(url), jobId: null, done: false, resources: [], links: [], selectedResource: -1, remoteLogIds: new Set(), readerOpen: false, requiresBrowser: false, youtubeEmbed: false, localPage: "", loading: true, browserStatus: "", loadStrategy: settings.runtime || "auto", renderWinner: "", challengeEscalated: false, wasVerifying: false, challengeReturned: false, checkProxyHandoff: false, chatGptNormalSamples: 0, chatGptProxyHandoff: false, errorCode: "", errorReport: "", relayRender: false, relayRenderLoad: -1, googleAuthFlow: googleAuth ? createGoogleAuthFlow({ startUrl: url, returnOrigin: t.googleAuthReturnOrigin || "" }) : null, relaySignin });
   if (!settings.preserveLog) { t.console = []; t.network = []; }
   rejectTab(t.id); hooks.dt?.onNavigate(t);
   const active = activeTab() === t;
@@ -2771,7 +2784,12 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
       }
     }
   }
-  const direct = loadFrame && !forceBrowser && localPageKind(url, youtubeAllowed, tiktokPanel);
+  // Only hand the tab to the local TikTok player when direct playback was
+  // actually verified. Choosing it from tiktokPanel alone showed the "Direct
+  // TikTok access is unavailable in this session" screen with a button that
+  // asked the visitor to opt into the fast proxy, instead of just loading
+  // tiktok.com the way every other site loads.
+  const direct = loadFrame && !forceBrowser && localPageKind(url, youtubeAllowed, tiktokAllowed);
   if (direct) {
     frameFor(t)?.remove();
     if (t.browserSessionId) void stopBrowserSession(t);
@@ -5218,12 +5236,12 @@ function consentWallName(kind) {
   return kind === "google-funding-choices" ? "Google's consent dialog" : "A consent banner";
 }
 
-function armRelayPress(tab) {
+function armRelayPress(tab, { silent = false } = {}) {
   const t = tab || activeTab();
   if (!t?.url) return;
-  if (!relayCanPress()) return toast(relayHealth.connected ? "Your relay is running without a browser, so it cannot press a page" : "Your relay is not connected to this session", { kind: "err" });
-  if (!relayIntoFrame(t, { type: "veyra:relay-act-mode", on: true })) return toast("This page cannot be pressed from your computer", { kind: "err" });
-  toast("Click the button you want your computer to press");
+  if (!relayCanPress()) { if (!silent) toast(relayHealth.connected ? "Your relay is running without a browser, so it cannot press a page" : "Your relay is not connected to this session", { kind: "err" }); return; }
+  if (!relayIntoFrame(t, { type: "veyra:relay-act-mode", on: true })) { if (!silent) toast("This page cannot be pressed from your computer", { kind: "err" }); return; }
+  if (!silent) toast("Click the button you want your computer to press");
 }
 
 async function pressOnRelay(t, d) {
@@ -5237,7 +5255,7 @@ async function pressOnRelay(t, d) {
     const answer = await api("/api/relay/act", {
       method: "POST", proxySessionId: sid, timeoutMs: 90000,
       body: {
-        sid, url, viewport: d.viewport, fields: d.fields || [], settleMs: 2000,
+        sid, url, viewport: d.viewport, fields: d.fields || [], settleMs: 1200,
         actions: [{ kind: "click", x: d.x, y: d.y, selector: String(d.selector || ""), text: label }]
       }
     });
@@ -5384,12 +5402,33 @@ function startGoogleChromiumAuth(t, targetUrl, returnOrigin = "") {
   void loadInTab(t, targetUrl, { forceBrowser: true, requireBrowser: true, loadFrame: true, allowAccount: true, googleAuth: true, record: null });
 }
 
+// Google's sign-in is a page like any other: when the visitor's own relay is
+// connected it belongs there, in the browser that already holds their Google
+// session, and not in a rented Chromium. Only the absence of a relay (or an
+// explicit "Chromium" choice) falls back to the secure browser lane.
+function startGoogleAuth(t, targetUrl, returnOrigin = "", provider = "Google") {
+  if (!t || !targetUrl) return;
+  const lane = signinLane();
+  if (lane === "browser") { startChromiumSignin(t, targetUrl, provider); return; }
+  if (lane === "proxy") { t.googleAuthReturnOrigin = returnOrigin; startProxySignin(t, targetUrl); return; }
+  t.googleAuthReturnOrigin = returnOrigin;
+  addLog("info", `Starting ${provider} sign-in through your relay.`);
+  toast(`${provider} sign-in is loading through your relay…`, { kind: "info", ms: 3200 });
+  const fallback = () => provider === "Google" ? startGoogleChromiumAuth(t, targetUrl, returnOrigin) : startChromiumSignin(t, targetUrl, provider);
+  void relayConnectedForSession().then(connected => {
+    if (!state.tabs.includes(t)) return;
+    if (!connected || !relayCanPress()) { fallback(); return; }
+    void loadInTab(t, targetUrl, { loadFrame: true, allowAccount: true, relaySignin: true, record: null });
+  }).catch(fallback);
+}
+
 export function showAccountOptions(url = GOOGLE_SIGN_IN, from = "") {
   const target = accountDestination(url); if (!target) return false;
   const owner = activeTab();
   if (!owner) return true;
   if (target.provider !== "Google") {
-    startChromiumSignin(owner, target.url, target.provider);
+    if (signinLane() === "browser") startChromiumSignin(owner, target.url, target.provider);
+    else startGoogleAuth(owner, target.url, "", target.provider);
     return true;
   }
   let original = "";
@@ -5401,7 +5440,7 @@ export function showAccountOptions(url = GOOGLE_SIGN_IN, from = "") {
         source.origin !== location.origin && !["google.com", "www.google.com"].includes(source.hostname)) original = source.origin;
     } catch {}
   }
-  startGoogleChromiumAuth(owner, target.url, original);
+  startGoogleAuth(owner, target.url, original);
   return true;
 }
 
@@ -5641,14 +5680,18 @@ async function handleMessage(e) {
   if (d.type === "veyra:consent-wall" && d.url) {
     const u = canonical(d.url);
     if (!u || u !== canonical(t.url || "") || t.view !== "page" || t.localPage) return;
+    // Arm on every report, not just the first: after a press the page reloads
+    // and the wall can still be there (a second dialog, a rejected choice), and
+    // a wall that is not armed swallows the next click and looks broken. Only
+    // the message is shown once per page.
     const key = `${t.id}:${u}`;
-    if (consentWallsSeen.has(key)) return;
+    const first = !consentWallsSeen.has(key);
     consentWallsSeen.add(key);
     const who = consentWallName(String(d.kind || "consent"));
     if (!relayCanPress()) {
-      toast(`${who} cannot be answered here. Start the Relay in Settings → Veyra VPN so your computer can answer it.`, { kind: "warn", ms: 14000 });
+      if (first) toast(`${who} cannot be answered here. Start the Relay in Settings → Veyra VPN so your computer can answer it.`, { kind: "warn", ms: 14000 });
     } else if (relayIntoFrame(t, { type: "veyra:relay-act-mode", on: true, consent: true })) {
-      toast(`${who}: press Accept and your computer will answer it.`, { ms: 14000 });
+      if (first) toast(`${who}: press Accept and your computer will answer it.`, { ms: 14000 });
     }
     return;
   }
