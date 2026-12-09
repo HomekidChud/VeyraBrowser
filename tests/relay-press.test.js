@@ -67,3 +67,12 @@ assert.match(appSource, /} else if \(relayIntoFrame\(t, \{ type: "veyra:relay-ac
   "the wall stays armed on every report, so a second dialog still takes clicks");
 
 console.log("Relay press checks passed");
+
+// A page opened from a tab that has no page bank (pageLoad undefined) met
+// `pendingProxyNotice?.load === t.pageLoad`, which is true when both sides are
+// undefined, and then read `.reason` off a null notice: the fatal overlay
+// covered the page. Guard the object, not just the property.
+assert.ok(!/pendingProxyNotice\?\.load === t\.pageLoad\) \{/.test(appSource),
+  "a missing page-bank notice may not reach .reason");
+assert.match(appSource, /t\.pendingProxyNotice && t\.pendingProxyNotice\.load === t\.pageLoad/,
+  "the notice is checked before it is read");
