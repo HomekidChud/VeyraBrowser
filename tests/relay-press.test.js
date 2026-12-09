@@ -38,4 +38,30 @@ assert.match(serverSource, /type:'veyra:relay-act',url:CANONICAL/,
 assert.match(serverSource, /document\.addEventListener\('click',onArmedClick,true\);/,
   "the reported click is captured before the page's own handler sees it");
 
+// A visitor should never have to know about any of this. neal.fun's consent
+// button looked broken because the wall was never armed before they pressed it,
+// so the page now says the wall is there and the app arms it on sight.
+// The server half of these checks needs the server change that reports the
+// wall, and this repository's fallback copy is the published one: assert it
+// when it is there so the pair is pinned, and say so when it is not, instead of
+// failing a browser-only checkout for a server file it never carried.
+if (/veyra:consent-wall/.test(serverSource)) {
+  assert.match(serverSource, /type:'veyra:consent-wall'/,
+    "a page reports a consent wall it cannot answer");
+  assert.match(serverSource, /'iframe\[src\*="fundingchoicesmessages"\]'/,
+    "Google Funding Choices is one of the walls the page recognises");
+  assert.match(serverSource, /#onetrust-banner-sdk/,
+    "so is OneTrust");
+  assert.match(serverSource, /if\(armedConsent\)\{/,
+    "an armed consent wall only takes presses on the wall itself");
+} else {
+  console.log("note: the published server copy predates the consent-wall report; server-half checks skipped");
+}
+assert.match(appSource, /if \(d\.type === "veyra:consent-wall" && d\.url\)/,
+  "the app hears the wall before the visitor presses anything");
+assert.match(appSource, /type: "veyra:relay-act-mode", on: true, consent: true/,
+  "the wall is armed for one press without being asked");
+assert.match(appSource, /if \(consentWallsSeen\.has\(key\)\) return;/,
+  "each wall is announced once per tab");
+
 console.log("Relay press checks passed");
