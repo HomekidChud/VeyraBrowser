@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consent fixture</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0f1115; color: #e7e9ee; font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 46rem; padding: 2rem; }
+  h1 { font-size: 1.4rem; }
+  code { background: #1b1f27; padding: .1rem .35rem; border-radius: .3rem; }
+  #onetrust-banner-sdk { position: fixed; inset: auto 1rem 1rem auto; max-width: 26rem; background: #1b1f27; border: 1px solid #333a46; border-radius: .8rem; padding: 1rem; box-shadow: 0 12px 40px #0009; }
+  #onetrust-banner-sdk p { margin: .2rem 0 .9rem; font-size: .92rem; color: #b9c0cd; }
+  #onetrust-accept-btn-handler { background: #4f7cff; border: 0; color: #fff; border-radius: .5rem; padding: .55rem .95rem; font: inherit; cursor: pointer; }
+  #accepted { margin-top: 1rem; color: #5ad18a; min-height: 1.4rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Consent fixture</h1>
+  <p>This page carries the markup a cookie wall uses (<code>#onetrust-banner-sdk</code>) so the consent path can be exercised end to end without a real ad-funded site.</p>
+  <p>The wall below is the element the runtime looks for. It reports itself; a press on “Accept all” must reach the visitor's own browser, because the copy on screen is a snapshot and its script does not run there.</p>
+  <div id="accepted"></div>
+</main>
+<div id="onetrust-banner-sdk" role="dialog" aria-live="polite" aria-label="Cookie consent">
+  <p>We use cookies to make this fixture work. Nothing is stored unless you accept.</p>
+  <button id="onetrust-accept-btn-handler" type="button">Accept all</button>
+</div>
+<script>
+  document.getElementById("onetrust-accept-btn-handler").addEventListener("click", () => {
+    document.getElementById("onetrust-banner-sdk").remove();
+    document.getElementById("accepted").textContent = "Accepted at " + new Date().toISOString();
+  });
+</script>
+</body>
+</html>
