@@ -2,7 +2,7 @@ import {
   API, BROWSER_API, API_ORIGIN, BROWSER_API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
   settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin, sessionSecretFor,
   engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED, bootParam
-} from "./core.js?v=8.55.0-train-help";
+} from "./core.js?v=8.56.0-relay-search";
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
@@ -3756,9 +3756,15 @@ function syncSearchPrivacy() {
 // Searches leave through the relay of the session the visitor is using. A
 // session only exists once something has been opened, so a search from a bare
 // new tab simply stays on Veyra's engine.
-function searchRelaySession() {
-  const t = activeTab();
-  return String(t?.sessionId || state.session?.id || "");
+// A search is a Veyra request too, so it needs a session before it can use the
+// relay: the server only sends a query down a relay for the session that owns
+// it. The search view is not a page tab, so it had no session id, every search
+// went out with relay=0, and the relay lane never ran.
+async function searchRelaySession(tab = activeTab()) {
+  const known = String(tab?.sessionId || state.session?.id || "");
+  if (known) return known;
+  if (!searchUsesRelay(tab)) return "";
+  try { const session = await ensureSession(); return String(session?.id || ""); } catch { return ""; }
 }
 // The Relay search engine is an explicit choice to search from this computer, so
 // it overrides the convenience switch that otherwise lets pages stay on the
@@ -3767,7 +3773,7 @@ function searchUsesRelay(tab = activeTab()) {
   if (String(tab?.searchEngine || settings.searchEngine || "") === "relay") return true;
   return settings.searchViaRelay !== false;
 }
-function loadWebMediaPreview(t, input, domain, scope, lang, privacy) {
+async function loadWebMediaPreview(t, input, domain, scope, lang, privacy) {
   const preview = t.searchMedia = { request: new AbortController(), domain, batches: {} };
   const { signal } = preview.request;
   const apply = (category, data) => {
@@ -3788,7 +3794,7 @@ function loadWebMediaPreview(t, input, domain, scope, lang, privacy) {
     const params = searchParams(input, category, lang);
     params.set("preview", "1");
     params.set("privacy", privacy);
-    const previewSid = searchRelaySession();
+    const previewSid = await searchRelaySession();
     if (previewSid && searchUsesRelay()) params.set("sid", previewSid); else params.set("relay", "0");
     void api(`/api/search/vertical?${params}`, { timeoutMs: 10500, signal, ...(previewSid ? { proxySessionId: previewSid } : {}) })
       .then(data => apply(category, data), () => apply(category, null));
@@ -3842,7 +3848,7 @@ async function runSearch(query, offset = 0, opts = {}) {
       // Relay mode sends the query down the visitor's relay, so a search leaves
       // from the same connection as the pages. The session id plus its secret
       // are what the server requires before it lets a request use a relay.
-      const searchSid = searchRelaySession();
+      const searchSid = await searchRelaySession();
       const relayParams = searchSid && searchUsesRelay(t) ? { sid: searchSid } : { relay: "0" };
       const relayOptions = searchSid ? { proxySessionId: searchSid } : {};
       const data = scope.invalid ? { provider: "none", results: [], siteFilter: { invalid: true }, more: false } : vertical
