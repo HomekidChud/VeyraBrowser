@@ -1,4 +1,4 @@
-import { api, API_ORIGIN, uid } from "./core.js?v=8.56.1-fast-stop";
+import { api, API_ORIGIN, uid } from "./core.js?v=8.56.2-fast-stop";
 
 const pending = new Map();
 const listeners = new Set();

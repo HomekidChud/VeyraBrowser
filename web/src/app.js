@@ -2,7 +2,7 @@ import {
   API, BROWSER_API, API_ORIGIN, BROWSER_API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
   settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin, sessionSecretFor,
   engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED, bootParam
-} from "./core.js?v=8.56.1-fast-stop";
+} from "./core.js?v=8.56.2-fast-stop";
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
@@ -4395,6 +4395,9 @@ function renderSearch() {
   $("searchInput").setAttribute("aria-label", web ? "Search the web" : `Search ${category.label.toLowerCase()}`);
   $("searchOnGoogle").classList.toggle("hidden", !web || !terms || INCOGNITO || hidesSearchHandoff(terms));
   $("searchPanel").dataset.category = source;
+  // Set before the early returns: the loading and stopped panels are exactly
+  // the states that need the toolbar to say stop, or to stop saying it.
+  setStopButton(!!(t.searchLoading || t.searchConnecting));
   renderSearchTabs(t);
   renderSearchCorrection(t);
   renderWebMediaPreview(t);
@@ -4500,7 +4503,6 @@ function renderSearch() {
   feedStatus.textContent = t.searchLoading ? "Loading more results…" : t.searchFeedError ? "Couldn’t load the next page." :
     canMore && d.noNew ? "No new links on that page. You can try the next one." : !canMore && shown ? "End of available results" : "";
   more.onclick = () => loadNextSearchPage();
-  setStopButton(!!(t.searchLoading || t.searchConnecting));
 }
 let indexStatsAt = 0;
 async function loadIndexStats() {

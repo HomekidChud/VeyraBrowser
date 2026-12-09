@@ -1,4 +1,4 @@
-import { $, esc, hostOf, pathOf, fmtBytes, fmtMs, settings, saveSettings, hooks, toast, api, proxyUrl, rawFetch, copyText, isMac, uid } from "./core.js?v=8.56.1-fast-stop";
+import { $, esc, hostOf, pathOf, fmtBytes, fmtMs, settings, saveSettings, hooks, toast, api, proxyUrl, rawFetch, copyText, isMac, uid } from "./core.js?v=8.56.2-fast-stop";
 import { dtCall, onBridgeEvent, isRemote } from "./bridge.js?v=8.36.0-workbench";
 import { shareableHar } from "./diagnostics-export.js?v=1";
 
