@@ -2,7 +2,7 @@ import {
   API, BROWSER_API, API_ORIGIN, BROWSER_API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
   settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin, sessionSecretFor,
   engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED, bootParam
-} from "./core.js?v=8.53.2-relay-search-engine";
+} from "./core.js?v=8.54.0-consent-wall";
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
@@ -5116,6 +5116,12 @@ function pageConsoleEntry(d, t) {
 // armed first (the runtime stops the click and reports it), so nothing happens
 // twice: the click that would have done nothing here becomes a press in the
 // visitor's own browser, from that browser's connection.
+// A wall that names itself is worth naming; everything else is just a wall.
+const consentWallsSeen = new Set();
+function consentWallName(kind) {
+  return kind === "google-funding-choices" ? "Google's consent dialog" : "A consent banner";
+}
+
 function armRelayPress(tab) {
   const t = tab || activeTab();
   if (!t?.url) return;
@@ -5530,6 +5536,26 @@ async function handleMessage(e) {
     return;
   }
   if (d.type === "veyra:relay-act-armed") return;
+  // Why pressing "Consent" on a relayed page did nothing: the dialog arrived
+  // from the relay's browser as a finished document, so the script that would
+  // have recorded the answer is not in this copy. The page now says the wall is
+  // there, and the wall itself is armed for one press before the visitor tries,
+  // so the press lands in the browser that owns the cookie jar instead of dying
+  // here. Only presses on the wall are taken; links keep working.
+  if (d.type === "veyra:consent-wall" && d.url) {
+    const u = canonical(d.url);
+    if (!u || u !== canonical(t.url || "") || t.view !== "page" || t.localPage) return;
+    const key = `${t.id}:${u}`;
+    if (consentWallsSeen.has(key)) return;
+    consentWallsSeen.add(key);
+    const who = consentWallName(String(d.kind || "consent"));
+    if (!relayCanPress()) {
+      toast(`${who} cannot be answered here. Start the Relay in Settings → Veyra VPN so your computer can answer it.`, { kind: "warn", ms: 14000 });
+    } else if (relayIntoFrame(t, { type: "veyra:relay-act-mode", on: true, consent: true })) {
+      toast(`${who}: press Accept and your computer will answer it.`, { ms: 14000 });
+    }
+    return;
+  }
   if (d.type === "veyra:challenge-page" && d.url) {
     const u = canonical(d.url);
     if (!u || t.view !== "page" || t.localPage) return;

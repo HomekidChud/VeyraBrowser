@@ -1,4 +1,4 @@
-import { api, API_ORIGIN, uid } from "./core.js?v=8.53.2-relay-search-engine";
+import { api, API_ORIGIN, uid } from "./core.js?v=8.54.0-consent-wall";
 
 const pending = new Map();
 const listeners = new Set();
