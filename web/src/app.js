@@ -2,7 +2,7 @@ import {
   API, BROWSER_API, API_ORIGIN, BROWSER_API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
   settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin, sessionSecretFor,
   engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED, bootParam
-} from "./core.js?v=8.54.0-consent-wall";
+} from "./core.js?v=8.55.0-train-help";
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
@@ -3667,9 +3667,22 @@ export async function reload({ hard = false } = {}) {
 }
 export async function stopLoad() {
   const t = activeTab(); if (!t) return;
-  if (t.browserSessionId) api(`/api/browser/session/${encodeURIComponent(t.browserSessionId)}/stop`, { method: "POST", proxySessionId: t.browserLaneSessionId || t.sessionId }).catch(() => {});
+  // A stop is a decision, so everything that could put the loader back is
+  // cancelled in the same tick: the frame's own transfer, the timers that raise
+  // a slow-page notice, the pollers that keep a remote tab painting, and the
+  // server-side navigation. Nothing is awaited — the button answers the press,
+  // not the network — and a late answer from the cancelled load finds a tab
+  // that is no longer loading, so it cannot reopen the loader.
+  t.stopToken = (t.stopToken || 0) + 1;
+  clearTimeout(t.loadGuard); clearTimeout(t.proxySlowTimer); clearTimeout(t.combinedGraceTimer);
+  clearTimeout(t.crawlerStartTimer); t.crawlerStartTimer = null;
+  clearTimeout(t.browserPoll); t.browserPoll = null;
+  if (t.poll) clearInterval(t.poll); t.poll = null;
+  t.loading = false; t.done = true; t.pendingProxyNotice = null;
   try { frameFor(t)?.contentWindow?.stop?.(); } catch {}
-  setLoading(false); toast("Stopped loading");
+  if (t.browserSessionId) api(`/api/browser/session/${encodeURIComponent(t.browserSessionId)}/stop`, { method: "POST", proxySessionId: t.browserLaneSessionId || t.sessionId }).catch(() => {});
+  if (isRemote(t)) { try { remoteFrames.stop?.(); } catch {} }
+  setLoading(false); renderTabsSoon(); toast("Stopped loading");
 }
 export function goHome() { const t = activeTab(); if (!t) return; if (settings.homepage) return go(settings.homepage); if (t.view === "page") teardownTab(t); else if (t.view === "search") stopSearch(t); Object.assign(t, { view: "newtab", url: "", title: "New tab", favicon: "", browserMode: "FAST_PROXY", browserSessionId: "", loading: false, renderWinner: "", loadStrategy: settings.runtime || "auto" }); pushTabHistory(t, "veyra:newtab"); renderTabs(); renderActive(); }
 export function pageCommand(type, payload = {}, t = activeTab()) {
@@ -3886,6 +3899,7 @@ async function runSearch(query, offset = 0, opts = {}) {
       return runSearch(query, next, { tab: t, skipBudget: skipBudget - 1 });
     }
     if (visible()) renderSearch();
+    void offerTrainingHelp(t);
   } catch (e) {
     if (!current()) return;
     t.searchConnecting = false;
@@ -3897,6 +3911,43 @@ async function runSearch(query, offset = 0, opts = {}) {
   }
 }
 let paintedAI = null, searchAIIdentity = "";
+// "Would you like to partially help us train the AI through your relay?"
+//
+// Asked once, after a search actually returned something, and only ever with
+// the visitor's own words. Yes turns on a contribution that carries the query
+// and the public result titles and snippets already on their screen; no keeps
+// it off, and the question does not come back for a fortnight.
+const TRAIN_ASK_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
+let trainPromptOpen = false;
+async function offerTrainingHelp(t) {
+  if (settings.helpTrainAi !== null && settings.helpTrainAi !== undefined) return;
+  if (trainPromptOpen || document.hidden) return;
+  if (Date.now() - Number(settings.helpTrainAiAskedAt || 0) < TRAIN_ASK_COOLDOWN_MS) return;
+  if (!(t?.searchData?.results?.length)) return;
+  trainPromptOpen = true;
+  settings.helpTrainAiAskedAt = Date.now(); saveSettings();
+  let yes = false;
+  try {
+    yes = await confirmDialog("Help train Veyra AI?",
+      "Would you like to partially help us train AI through your relay? Veyra would learn from the searches you already ran here — the query and the public result titles and snippets, sent from your computer. Never your cookies, pages or personal data. You can switch this off any time in Settings.",
+      "Yes, help train");
+  } finally { trainPromptOpen = false; }
+  settings.helpTrainAi = yes ? true : false; saveSettings();
+  if (yes) { toast("Thanks — training help is on"); void contributeTrainingSample(t); }
+}
+export async function contributeTrainingSample(t = activeTab()) {
+  if (settings.helpTrainAi !== true) return false;
+  const sid = state.session?.id; if (!sid || !t?.searchQuery) return false;
+  const items = (t.searchData?.results || []).slice(0, 6).flatMap(row => {
+    if (!row?.url || !row?.title || /^veyra:\/\//i.test(row.url)) return [];
+    return [{ url: row.url, title: String(row.title).slice(0, 200), snippet: String(row.snippet || row.description || "").slice(0, 400) }];
+  });
+  if (!items.length) return false;
+  try {
+    await api("/api/neural/contribute", { method: "POST", proxySessionId: sid, json: { consent: true, sid, query: t.searchQuery, items }, timeoutMs: 8000 });
+    return true;
+  } catch { return false; }
+}
 function renderAIAnswerReset() {
   paintedAI = null;
   const ai = $("aiAnswer");

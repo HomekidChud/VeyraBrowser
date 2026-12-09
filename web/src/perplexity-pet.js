@@ -1,7 +1,7 @@
 // The Perplexity pet lives inside Veyra and only exists while a Perplexity
 // link is saved. It polls the link for chat messages and commands, shows the
 // conversation, runs browser actions through the app, and reports results.
-import { api, API, hooks, toast } from "./core.js?v=8.54.0-consent-wall";
+import { api, API, hooks, toast } from "./core.js?v=8.55.0-train-help";
 
 const STORE = "veyra:perplexity-link";
 const POLL_MS = 2500;

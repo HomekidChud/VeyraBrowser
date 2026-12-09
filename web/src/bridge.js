@@ -1,4 +1,4 @@
-import { api, API_ORIGIN, uid } from "./core.js?v=8.54.0-consent-wall";
+import { api, API_ORIGIN, uid } from "./core.js?v=8.55.0-train-help";
 
 const pending = new Map();
 const listeners = new Set();
