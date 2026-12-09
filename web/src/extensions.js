@@ -1,4 +1,4 @@
-import { $, esc, hostOf, uid, load, save, settings, saveSettings, hooks, toast, openFloating, closeFloating, api, addLog, copyText, INCOGNITO } from "./core.js?v=8.56.1-fast-stop";
+import { $, esc, hostOf, uid, load, save, settings, saveSettings, hooks, toast, openFloating, closeFloating, api, addLog, copyText, INCOGNITO } from "./core.js?v=8.56.2-fast-stop";
 import { dtCall, isRemote, onBridgeEvent } from "./bridge.js?v=8.36.0-workbench";
 import { hydrateRecords, toStorable, pruneFiles, loadAllFiles } from "./extension-store.js";
 import { parseChromeManifest, buildContentScriptSource, buildBackgroundWorkerSource, buildExtensionShim, buildUserScriptSource, buildRegisteredContentScriptSource, matchesUrl, readExtensionFolder, isBinaryPath, FOLDER_LIMITS, packageSizeError, isUserscriptUpload } from "./extension-manifest.js?v=8.48.0-ext-panel";
