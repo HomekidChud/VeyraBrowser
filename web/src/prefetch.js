@@ -6,9 +6,15 @@
  * typing a URL — lets that work happen while the finger is still moving, so
  * the real navigation lands on a page the server already rendered.
  *
+ * It asks the server to do the warming rather than fetching the page URL
+ * itself. The rendered-page cache is keyed by the request shape the navigation
+ * really sends (`Sec-Fetch-Dest: iframe`), and a `fetch()` from this page
+ * carries `empty` — so a page-warmed entry was stored under a key no
+ * navigation ever read. /api/prefetch replays the request server-side with the
+ * right shape, through whichever exit the session uses (including the relay).
+ *
  * Rules: only http(s), only when a session exists, one request in flight, a
- * short dedupe window, a hard abort so a hover never costs a long download,
- * and nothing at all when the Save-Data hint is on.
+ * short dedupe window, and nothing at all when the Save-Data hint is on.
  */
 const seen = new Map();
 let inFlight = 0;
@@ -20,11 +26,11 @@ function saveData() {
   try { return navigator.connection?.saveData === true; } catch { return false; }
 }
 
-export function prefetchPage(url, { sid = "", buildUrl = null } = {}) {
+export function prefetchPage(url, { sid = "", apiBase = "", from = "", dest = "iframe" } = {}) {
   try {
     if (!url || saveData()) return;
     if (!/^https?:\/\//i.test(url)) return;
-    if (!buildUrl || !sid) return;
+    if (!apiBase || !sid) return;
     const key = `${sid}|${url}`;
     const at = seen.get(key);
     if (at && Date.now() - at < DEDUPE_MS) return;
@@ -34,14 +40,19 @@ export function prefetchPage(url, { sid = "", buildUrl = null } = {}) {
       const oldest = seen.keys().next();
       if (!oldest.done) seen.delete(oldest.value);
     }
-    const target = buildUrl(url, "view", sid);
+    const target = `${String(apiBase).replace(/\/+$/, "")}/api/prefetch`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ABORT_AFTER_MS);
     inFlight += 1;
-    fetch(target, { credentials: "include", signal: controller.signal, cache: "no-store" })
-      // Reading the body is what makes the server finish the rewrite and keep
-      // it; dropping it early would cancel the work we just paid for.
-      .then(r => r.body ? r.arrayBuffer() : null)
+    fetch(target, {
+      method: "POST",
+      credentials: "include",
+      keepalive: true,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sid, from, dest, urls: [url] }),
+      signal: controller.signal
+    })
+      .then(r => r.text())
       .catch(() => {})
       .finally(() => { clearTimeout(timer); inFlight -= 1; });
   } catch {}

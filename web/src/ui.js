@@ -1,6 +1,6 @@
 import {
   API, $, qsa, esc, hostOf, displayUrl, uid, fmtClock, timeAgo, letterIcon, debounce, isMac, settings, saveSettings, load, save,
-  api, auth, setAuth, isAdmin, hooks, toast, promptDialog, openFloating, closeFloating, ctxMenu, engineName, addLog, copyText, VERSION, migrateSettings, INCOGNITO, APP_BASE, proxyUrl
+  api, auth, setAuth, isAdmin, hooks, toast, promptDialog, openFloating, closeFloating, ctxMenu, engineName, addLog, copyText, VERSION, migrateSettings, INCOGNITO, APP_BASE
 } from "./core.js?v=8.53.2-relay-search-engine";
 import { initExtensions } from "./extensions.js?v=8.48.0-ext-panel";
 import { initSettings } from "./settings.js?v=8.48.2-challenge";
@@ -13,7 +13,7 @@ import { openLauncher, openQuickTools } from "./velocity.js?v=2";
 import { performanceMode } from "./velocity-model.js?v=2";
 import { assignableBinding, shortcutKeys, shortcutMap } from "./shortcuts-model.js?v=2";
 import { openQrScanner } from "./qr-open.js?v=1";
-import { prefetchPage } from "./prefetch.js?v=1";
+import { prefetchPage } from "./prefetch.js?v=2";
 
 let B;
 
@@ -449,7 +449,7 @@ function renderNewTab() {
     const tile = e.target.closest(".tile[data-i]");
     const row = e.target.closest("[data-url]");
     const url = row ? row.dataset.url : tile ? list[Number(tile.dataset.i)]?.url : "";
-    if (url) prefetchPage(url, { sid: B.state.session?.id || "", buildUrl: proxyUrl });
+    if (url) prefetchPage(url, { sid: B.state.session?.id || "", apiBase: API, from: B.activeTab()?.url || "" });
   };
   $("ntpTiles").onpointerover = warmIntent;
   $("ntpTiles").onfocusin = warmIntent;
@@ -463,7 +463,7 @@ function renderNewTab() {
     const sid = B.state.session?.id;
     if (!sid) return;
     if (navigator.connection?.saveData) return;
-    list.slice(0, 2).forEach(t => t?.url && prefetchPage(t.url, { sid, buildUrl: proxyUrl }));
+    list.slice(0, 2).forEach(t => t?.url && prefetchPage(t.url, { sid, apiBase: API }));
   };
   (window.requestIdleCallback || (fn => setTimeout(fn, 1200)))(idleWarm, { timeout: 2500 });
   renderNtpSession();
