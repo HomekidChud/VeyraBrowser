@@ -2,7 +2,7 @@ import {
   API, BROWSER_API, API_ORIGIN, BROWSER_API_ORIGIN, APP_BASE, $, qsa, esc, hostOf, pathOf, displayUrl, uid, fmtBytes, fmtClock, timeAgo, letterIcon,
   settings, saveSettings, load, save, remove, api, proxyUrl, addLog, logs, netLog, toast, clearNotifications, hooks, auth, isAdmin, sessionSecretFor,
   engineUrl, engineName, openFloating, closeFloating, ctxMenu, promptDialog, confirmDialog, rawFetch, copyText, VERSION, ApiError, INCOGNITO, SEARCH_ENGINES, sendNeuralFeedback, CHROMIUM_TRY_DISABLED, bootParam
-} from "./core.js?v=8.56.0-relay-search";
+} from "./core.js?v=8.56.1-fast-stop";
 import { createApiReadiness, recoverableApiError } from "./api-readiness.js?v=1";
 import { parseSourceUri, resolveSourceUri, validateSourceDisplayUrl } from "./source-address.js?v=8.28.31-in-app-popups";
 import { dtCall, frameFor, isRemote, handleBridgeMessage, rejectTab } from "./bridge.js?v=8.36.0-workbench";
@@ -1185,13 +1185,23 @@ function renderChallengeNotice() {
   el.classList.remove("hidden");
 }
 
+// The toolbar button is a stop whenever something is in flight — a page load,
+// a search, or a search that is waiting on the server — so the same press
+// always answers "stop", not "reload the thing I am trying to get away from".
+export function setStopButton(on) {
+  const btn = $("reloadBtn"); if (!btn) return;
+  const want = on ? "1" : "";
+  if (btn.dataset.loading === want) return;
+  btn.innerHTML = `<svg><use href="#${on ? "i-stop" : "i-reload"}"/></svg>`;
+  btn.title = on ? "Stop loading" : "Reload";
+  btn.dataset.loading = want;
+}
 export function setLoading(on, pct = 0, message = "Loading…") {
-  const t = activeTab(); const line = $("loadProgress"), box = $("frameLoader"), btn = $("reloadBtn");
+  const t = activeTab(); const line = $("loadProgress"), box = $("frameLoader");
   if (t) t.loading = !!on && t.view === "page";
   line.style.width = on ? `${Math.max(6, Math.min(100, pct))}%` : "0%";
   box.classList.toggle("hidden", !on); $("frameLoaderText").textContent = message;
-  btn.innerHTML = `<svg><use href="#${on ? "i-stop" : "i-reload"}"/></svg>`; btn.title = on ? "Stop loading" : "Reload";
-  btn.dataset.loading = on ? "1" : "";
+  setStopButton(on);
   renderTabsSoon();
 }
 let tabsRaf = 0; function renderTabsSoon() { if (tabsRaf) return; tabsRaf = requestAnimationFrame(() => { tabsRaf = 0; renderTabs(); }); }
@@ -3667,6 +3677,19 @@ export async function reload({ hard = false } = {}) {
 }
 export async function stopLoad() {
   const t = activeTab(); if (!t) return;
+  // A search is not a page load, so it has to be stopped here by hand: the
+  // requests are dropped, the skeleton goes, and the panel says so instead of
+  // sitting on "Searching…" until the timeout. Still nothing awaited.
+  if (t.view === "search") {
+    const idle = !t.searchLoading && !t.searchConnecting;
+    if (idle) { setStopButton(false); toast("Nothing to stop"); return; }
+    stopSearch(t);
+    t.searchLoading = false; t.searchConnecting = false; t.searchStopped = true;
+    setStopButton(false);
+    if (activeTab() === t) renderSearch();
+    renderTabsSoon(); toast("Search stopped");
+    return;
+  }
   // A stop is a decision, so everything that could put the loader back is
   // cancelled in the same tick: the frame's own transfer, the timers that raise
   // a slow-page notice, the pollers that keep a remote tab painting, and the
@@ -3722,7 +3745,7 @@ export function showSearch(query = "", { tab = null, push = true, pushHist = tru
   stopSearch(t);
   query = query.trim().slice(0, 600);
   const terms = searchEntry(query).query;
-  Object.assign(t, { view: "search", title: terms ? `${query} - Veyra Search` : "Veyra Search", url: "", favicon: "", searchQuery: query, searchData: null, searchMedia: null, searchCorrection: null, searchAnswer: null, searchLoading: !!terms, searchError: "", loading: false, browserSessionId: "", searchSource: searchCategory(source || t.searchSource || settings.searchSource), searchEngine: engine === "relay" ? "" : (engine || (settings.searchEngine === "google" ? "google" : "")) });
+  Object.assign(t, { view: "search", title: terms ? `${query} - Veyra Search` : "Veyra Search", url: "", favicon: "", searchQuery: query, searchData: null, searchMedia: null, searchCorrection: null, searchAnswer: null, searchLoading: !!terms, searchStopped: false, searchError: "", loading: false, browserSessionId: "", searchSource: searchCategory(source || t.searchSource || settings.searchSource), searchEngine: engine === "relay" ? "" : (engine || (settings.searchEngine === "google" ? "google" : "")) });
   if (pushHist) pushTabHistory(t, searchStateKey(query, t.searchSource));
   if (query) recordHistory("search", `veyra://search?q=${encodeURIComponent(query)}`, `${query} - Veyra Search`);
   renderTabs(); renderActive({ push });
@@ -3816,6 +3839,7 @@ async function runSearch(query, offset = 0, opts = {}) {
   const signal = request.signal;
   t.searchQuery = query;
   t.searchLoading = !!terms;
+  t.searchStopped = false;
   t.searchConnecting = false;
   t.searchError = "";
   t.searchFeedError = false;
@@ -3906,6 +3930,9 @@ async function runSearch(query, offset = 0, opts = {}) {
     }
     if (visible()) renderSearch();
     void offerTrainingHelp(t);
+    // Once the visitor has said yes, every search they run keeps teaching the
+    // model — the query and the titles and snippets already on their screen.
+    if (!offset && settings.helpTrainAi === true) void contributeTrainingSample(t);
   } catch (e) {
     if (!current()) return;
     t.searchConnecting = false;
@@ -4398,6 +4425,15 @@ function renderSearch() {
   }
   if (!d) {
     paintedSearch = null;
+    if (t.searchStopped) {
+      stat.textContent = "Search stopped";
+      meta.textContent = "Nothing is still loading.";
+      results.innerHTML = searchEmpty("i-stop", "Search stopped",
+        "The results you were waiting for were dropped. Run it again whenever you like.",
+        '<button class="btn ghost sm" type="button" id="searchRetry">Try again</button>');
+      $("searchRetry").onclick = () => void runSearch(t.searchQuery);
+      return;
+    }
     stat.textContent = t.searchConnecting ? "Waiting for the Veyra server…" : "Searching…";
     meta.textContent = domain ? `From ${domain}` : category.description;
     results.innerHTML = searchSkeleton(source);
@@ -4464,6 +4500,7 @@ function renderSearch() {
   feedStatus.textContent = t.searchLoading ? "Loading more results…" : t.searchFeedError ? "Couldn’t load the next page." :
     canMore && d.noNew ? "No new links on that page. You can try the next one." : !canMore && shown ? "End of available results" : "";
   more.onclick = () => loadNextSearchPage();
+  setStopButton(!!(t.searchLoading || t.searchConnecting));
 }
 let indexStatsAt = 0;
 async function loadIndexStats() {
