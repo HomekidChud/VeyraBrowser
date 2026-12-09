@@ -1,5 +1,5 @@
-const CACHE = "veyra-browser-shell-c02c7dc145b5484d";
-const SHELL = ["./","./index.html","./browse/","./manifest.webmanifest","./src/bootstrap.js?v=e84f24738e11846d","./dist/app.js?v=50f9ba89525b241d","./dist/app.css?v=8d01cb35414c5a5d"];
+const CACHE = "veyra-browser-shell-d261b3e03e7b2bcd";
+const SHELL = ["./","./index.html","./browse/","./manifest.webmanifest","./src/bootstrap.js?v=1f076e29867330db","./dist/app.js?v=607861996db99b43","./dist/app.css?v=8d01cb35414c5a5d"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -25,33 +25,18 @@ self.addEventListener("fetch", event => {
     const cache = await caches.open(CACHE);
     if (staticAsset) {
       const cached = await cache.match(request);
-      // Code must never be pinned by this cache. The shell's ?v= token is
-      // hand-edited, so leaving scripts cache-first meant a deploy without a
-      // bump silently served the previous build to every returning visitor —
-      // fixes shipped, but nobody ran them. Revalidate code against the
-      // network on every load and fall back to the cached copy only offline.
-      const isCode = /^(?:src|styles|dist)\//.test(shellPath);
-      const immutableBundle = (shellPath === "dist/app.js" || shellPath === "dist/app.css") && url.searchParams.has("v")
-        || /^dist\/chunk-[\w-]+\.js$/.test(shellPath);
-      if (immutableBundle && cached) return cached;
-      if (isCode) {
-        try {
-          const fresh = await fetch(request);
-          if (fresh && fresh.ok) cache.put(request, fresh.clone()).catch(() => {});
-          return fresh;
-        } catch {
-          return cached || Response.error();
-        }
-      }
-      const network = fetch(request).then(response => {
-
-        if (response.ok) cache.put(request, response.clone()).catch(() => {});
-        return response;
-      }).catch(() => {
-
+      // Nothing is answered from the cache while the network is reachable, not
+      // even a `?v=`-versioned bundle: the shell's token is hand-edited, so one
+      // deploy without a bump turned that shortcut into a permanently stale
+      // build — the fix shipped and every returning visitor still ran the old
+      // code. The cache exists only so the app still opens offline.
+      try {
+        const fresh = await fetch(request, { cache: "no-cache" });
+        if (fresh && fresh.ok) cache.put(request, fresh.clone()).catch(() => {});
+        return fresh;
+      } catch {
         return cached || Response.error();
-      });
-      return cached || network;
+      }
     }
     // Navigations: the network decides, the cache is only an offline fallback.
     // Serving the cached document first looked faster, but the document names

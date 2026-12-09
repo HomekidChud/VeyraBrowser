@@ -28,9 +28,16 @@ const path = require("node:path");
 
   const providerRoute = app.slice(app.indexOf("export function showAccountOptions"), app.indexOf("function interceptAccount"));
   assert.match(providerRoute, /startChromiumSignin\(owner, target\.url, target\.provider\)/,
-    "GitHub and other direct provider routes must open in Chromium");
-  assert.match(providerRoute, /startGoogleChromiumAuth\(owner, target\.url, original\)/,
-    "Google OAuth must open in Chromium immediately");
+    "an explicit Chromium choice still opens GitHub and other providers there");
+  assert.match(providerRoute, /startGoogleAuth\(owner, target\.url, original\)/,
+    "Google OAuth follows the sign-in lane instead of always renting Chromium");
+  assert.match(app, /function startGoogleAuth\(t, targetUrl, returnOrigin = "", provider = "Google"\)/,
+    "the Google sign-in chooser must exist");
+  assert.match(app, /if \(lane === "browser"\) \{ startChromiumSignin[\s\S]{0,900}relaySignin: true/,
+    "with a relay connected, Google sign-in loads through the relay and arms its press mode");
+  assert.match(app, /if \(!connected \|\| !relayCanPress\(\)\) \{ fallback\(\); return; \}/,
+    "a relay that cannot press still falls back to Chromium rather than a passive snapshot");
+  assert.ok(app.indexOf('t.relaySignin = false"') < 0, "relay sign-in state is owned by the loader");
 
   assert.ok(!app.includes("handleSigninHandoff"), "the sign-in handoff handler must be removed");
   assert.ok(!app.includes("handoffPolls"), "the cookie-jar watcher must be removed");

@@ -56,8 +56,8 @@ assert.match(appSource, /state\.challengeNotice\?\.tabId === t\.id &&[\s\S]{0,52
 assert.match(swSource, /cache\.put\(request, response\.clone\(\)\)\.catch\(\(\) => \{\}\)/, "cache writes must be failure-safe");
 assert.match(swSource, /return cached \|\| Response\.error\(\);/, "a network failure with no cached copy must return a network-error response");
 assert.doesNotMatch(swSource, /url\.searchParams\.has\("v"\)\) return cached;/, "the shell cache must never pin code that a deploy replaced");
-assert.ok(swSource.includes("const isCode = /^(?:src|styles|dist)"), "scripts and styles are revalidated unless their bundle names are immutable");
-assert.match(swSource, /if \(immutableBundle && cached\) return cached;/, "content-versioned bundles and hashed chunks may use the verified cache immediately");
+assert.match(swSource, /fetch\(request, \{ cache: "no-cache" \}\)/, "every script, style and asset is revalidated against the network on each load");
+assert.doesNotMatch(swSource, /immutableBundle|isCode/, "no build is served from the cache while the network is reachable, versioned or not");
 assert.match(swSource, /return \(await cache\.match\(request, \{ ignoreSearch: true \}\)\) \|\| \(await cache\.match\("\.\/index\.html"\)\) \|\| Response\.error\(\);/, "offline shell cache misses still return a response");
 
 console.log("VeyraBrowser FAST_PROXY fallback checks passed");

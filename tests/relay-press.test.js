@@ -61,7 +61,9 @@ assert.match(appSource, /if \(d\.type === "veyra:consent-wall" && d\.url\)/,
   "the app hears the wall before the visitor presses anything");
 assert.match(appSource, /type: "veyra:relay-act-mode", on: true, consent: true/,
   "the wall is armed for one press without being asked");
-assert.match(appSource, /if \(consentWallsSeen\.has\(key\)\) return;/,
+assert.match(appSource, /const first = !consentWallsSeen\.has\(key\);/,
   "each wall is announced once per tab");
+assert.match(appSource, /} else if \(relayIntoFrame\(t, \{ type: "veyra:relay-act-mode", on: true, consent: true \}\)\) \{\s*if \(first\)/,
+  "the wall stays armed on every report, so a second dialog still takes clicks");
 
 console.log("Relay press checks passed");
