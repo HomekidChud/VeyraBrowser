@@ -91,6 +91,24 @@ assert.match(launcher, /def capture_share_link/, "captures the share link at sta
 assert.match(launcher, /--share/, "offers a way to print the share link again");
 assert.match(launcher, /share-link\.txt/, "saves the share link next to the config");
 
+// A downloaded ZIP goes stale. The saved launcher and relay script are what run
+// at sign-in, so every start refreshes both from the project: a fix reaches an
+// installed relay without anyone downloading the ZIP again, and a failed download
+// keeps the saved copy so an offline start still works.
+assert.match(launcher, /LAUNCHER_URL = "https:\/\/raw\.githubusercontent\.com\/HomekidChud\/VeyraBrowser\/main\/relay-windows\/veyra_relay_windows\.py"/,
+  "the launcher knows where its own latest copy lives");
+assert.match(launcher, /def refresh_launcher\(\):/, "the launcher can refresh itself");
+assert.match(launcher, /"Veyra Relay for Windows" not in text/, "a downloaded launcher is checked before it replaces the saved one");
+assert.match(launcher, /"function supervise\(" not in text/, "a downloaded relay script is checked before it replaces the saved one");
+assert.match(launcher, /if refresh_launcher\(\):/, "the sign-in path runs the refreshed launcher");
+const runBody = launcher.slice(launcher.indexOf("def do_run(args):"));
+assert.match(runBody, /ensure_relay_script\(force=True\)/, "the sign-in path refreshes the relay script too");
+const refreshScriptBody = launcher.slice(launcher.indexOf("def ensure_relay_script("), launcher.indexOf("def refresh_launcher("));
+assert.match(refreshScriptBody, /if script\.exists\(\) and script\.stat\(\)\.st_size >= 1024:/,
+  "a failed script download keeps the saved copy");
+assert.match(readme, /never need to download this ZIP again/, "the README promises the ZIP does not need replacing");
+assert.match(readme, /reloads into it without dropping your session/, "the README says the running relay reloads itself");
+
 assert.match(relayCommand, /export const RELAY_WINDOWS_URL = "https:\/\/homekidchud\.github\.io\/VeyraBrowser\/downloads\/VeyraRelay-Windows\.zip"/);
 assert.match(settings, /Download for Windows/, "the relay card offers the Windows download");
 assert.match(settings, /data-act="copyRelayShareLink"/, "the relay card can copy the share link");

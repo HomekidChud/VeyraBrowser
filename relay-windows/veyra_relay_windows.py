@@ -47,6 +47,9 @@ from pathlib import Path
 
 APP_NAME = "VeyraRelay"
 RELAY_SCRIPT_URL = "https://raw.githubusercontent.com/HomekidChud/VeyraServer/main/relay/veyra-relay.js"
+# This launcher refreshes itself from here too, so an installed relay keeps up
+# with fixes without anyone downloading the zip again.
+LAUNCHER_URL = "https://raw.githubusercontent.com/HomekidChud/VeyraBrowser/main/relay-windows/veyra_relay_windows.py"
 NODE_VERSION = "v20.18.1"
 NODE_ZIP_URL = f"https://nodejs.org/dist/{NODE_VERSION}/node-{NODE_VERSION}-win-x64.zip"
 DEFAULT_SERVER = "https://veyraserver-xscy.onrender.com"
@@ -179,16 +182,58 @@ def ensure_node(force=False):
 
 
 def ensure_relay_script(force=False):
+    """Return the relay script, refreshing it from the project when asked.
+
+    The running relay updates itself, but the copy on disk is what starts at the
+    next sign-in, so a copy left over from an older download would keep coming
+    back. Refreshing here is what lets an installed relay pick up a newer script
+    without downloading the zip again. A failed download keeps the saved copy, so
+    starting while offline still works.
+    """
     script = relay_script_path()
-    if force or not script.exists() or script.stat().st_size < 1024:
-        print("Downloading the Veyra Relay script…")
-        temp = script.with_suffix(".tmp")
+    if not force and script.exists() and script.stat().st_size >= 1024:
+        return script
+    print("Downloading the Veyra Relay script…")
+    temp = script.with_suffix(".tmp")
+    try:
         download(RELAY_SCRIPT_URL, temp)
-        if temp.stat().st_size < 1024:
-            temp.unlink(missing_ok=True)
-            raise SystemExit("The Veyra Relay script download looked incomplete.")
-        temp.replace(script)
+        text = temp.read_text(encoding="utf-8", errors="replace")
+        if len(text) < 1024 or "Veyra Relay" not in text or "function supervise(" not in text:
+            raise ValueError("the download was incomplete")
+    except Exception as exc:  # noqa: BLE001 - any failure means "keep the old copy"
+        temp.unlink(missing_ok=True)
+        if script.exists() and script.stat().st_size >= 1024:
+            print(f"Could not refresh the relay script ({exc}); using the saved copy.")
+            return script
+        raise SystemExit("Could not download the Veyra Relay script. Check your connection and run this again.")
+    temp.replace(script)
     return script
+
+
+def refresh_launcher():
+    """Replace the saved launcher with the newest one, if it changed.
+
+    The saved copy in %LOCALAPPDATA% is what runs at sign-in, so a launcher fix
+    would otherwise only reach people who download the zip again. Returns True
+    when a new copy was written, and the caller then runs it instead of itself.
+    """
+    copy = state_dir() / "veyra_relay_windows.py"
+    if not copy.exists():
+        return False
+    temp = copy.with_suffix(".new")
+    try:
+        download(LAUNCHER_URL, temp)
+        text = temp.read_text(encoding="utf-8", errors="replace")
+        if len(text) < 1024 or "Veyra Relay for Windows" not in text or "def ensure_relay_script(" not in text:
+            raise ValueError("that was not the launcher")
+    except Exception:  # noqa: BLE001 - a failed refresh is not an error at sign-in
+        temp.unlink(missing_ok=True)
+        return False
+    if temp.read_bytes() == copy.read_bytes():
+        temp.unlink(missing_ok=True)
+        return False
+    temp.replace(copy)
+    return True
 
 
 def relay_arguments(node, script, config):
@@ -643,8 +688,21 @@ def do_run(args):
         # Sign-in has no console to read and no browser to ask: after a --stop
         # there is deliberately nothing saved, so stay quiet until paired again.
         return 0
+    # A newer launcher may exist; run it so its logic, not this copy's, drives
+    # the sign-in start. Then refresh the relay script itself.
+    if refresh_launcher():
+        print("Updated the Veyra Relay launcher — continuing with the new version.")
+        try:
+            subprocess.Popen(
+                [str(pythonw_executable()), str(state_dir() / "veyra_relay_windows.py"), "--run"],
+                creationflags=CREATE_NO_WINDOW if is_windows() else 0,
+                close_fds=True,
+            )
+            return 0
+        except OSError as exc:
+            print(f"Could not restart with the new launcher ({exc}); carrying on with this one.")
     node = ensure_node()
-    script = ensure_relay_script()
+    script = ensure_relay_script(force=True)
     # At sign-in a relay from a previous session may still be alive; replace it
     # rather than starting a second one against the same identity.
     stop_relay()

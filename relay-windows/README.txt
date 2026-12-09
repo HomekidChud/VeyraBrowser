@@ -28,6 +28,16 @@ Python 3 is required for the installer itself. If Python is missing, the setup
 window tells you where to get it. Node is downloaded automatically on first
 run, so you do not need to install Node yourself.
 
+Updates
+-------
+You never need to download this ZIP again to stay current. Every start, including
+the automatic one at sign-in, checks the Veyra project for a newer relay script
+and launcher and replaces the saved copy when one exists, so fixes arrive on
+their own. While it runs, the relay also checks for a newer script itself and
+reloads into it without dropping your session. If the check fails — because the
+computer is offline, for example — the saved copy is used, so the relay still
+starts.
+
 Share link
 ----------
 When the relay starts it prints a share link. The setup window shows it, and
@@ -42,8 +52,8 @@ site security checks, with:
 
     python veyra_relay_windows.py --status
 
-If a site such as neal.fun sits behind a Cloudflare "Just a moment" check, the
-relay solves it with a browser on this PC. The status output names the browser
+If a site such as neal.fun sits behind a Cloudflare "Just a moment" check, or a
+Google search asks for a captcha, the relay solves it with a browser on this PC. The status output names the browser
 it found. If it says no browser was found, install Chrome or Edge, or set the
 VEYRA_RELAY_CHROME environment variable to a browser path.
 
@@ -84,8 +94,8 @@ behind. The portable Node runtime is kept, because re-downloading it would only
 make the next start slower. The next start (or VeyraRelay-Restart.cmd) pairs
 again from your browser, so even after a full wipe there is no code to copy.
 
-Restart also downloads the latest relay script, so a fix on the server is
-picked up. If you have a new code from Settings, restart with it:
+Every start downloads the latest relay script, so a fix on the server is picked
+up without reinstalling. If you have a new code from Settings, restart with it:
 
     python veyra_relay_windows.py --restart --code CODE --secret SECRET
 
