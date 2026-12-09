@@ -76,3 +76,12 @@ assert.ok(!/pendingProxyNotice\?\.load === t\.pageLoad\) \{/.test(appSource),
   "a missing page-bank notice may not reach .reason");
 assert.match(appSource, /t\.pendingProxyNotice && t\.pendingProxyNotice\.load === t\.pageLoad/,
   "the notice is checked before it is read");
+
+// The consent toast sits exactly where a cookie wall puts its Accept button.
+// A card that takes the pointer swallowed the press the visitor aimed at the
+// page, so the wall looked broken. The card must be see-through to clicks.
+{
+  const css = fs.readFileSync(new URL("../web/styles/style.css", import.meta.url), "utf8");
+  assert.match(css, /\.toast\{--notice-color:var\(--accent\);pointer-events:none;/, "a notice may not take a press meant for the page");
+  assert.match(css, /\.toast :is\(button,a,input,select,label\)\{pointer-events:auto\}/, "the notice's own controls stay clickable");
+}
