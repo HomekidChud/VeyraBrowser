@@ -939,7 +939,11 @@ export function renderActive({ push = true, replace = false } = {}) {
   qsa(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + t.view));
   if (t.view === "page") {
     showFrameForTab(t);
-    if (!isRemote(t) && t.pendingProxyNotice?.load === t.pageLoad) {
+    // `?.load === t.pageLoad` is true when both are undefined, and the next
+    // line dereferenced a notice that was not there: opening a page from a tab
+    // with no page bank threw "Cannot read properties of undefined (reading
+    // 'reason')" and left the fatal overlay over a perfectly good page.
+    if (!isRemote(t) && t.pendingProxyNotice && t.pendingProxyNotice.load === t.pageLoad) {
       showSiteRecovery(t, t.pendingProxyNotice.reason);
       t.pendingProxyNotice = null;
     }
