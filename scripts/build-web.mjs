@@ -12,7 +12,9 @@ const outdir = path.join(web, "dist");
 // the visitor's own relay browser (a consent wall's button acts on that
 // browser, not on the document Veyra displays), which costs a few hundred
 // gzip bytes of click plumbing. Everything else stays inside the old ceiling.
-const maxGzipBytes = 192 * 1024;
+// The training-help prompt and its contribution sender add a few hundred
+// bytes: a one-off question, a settings toggle and one small POST.
+const maxGzipBytes = 194 * 1024;
 const maxCssGzipBytes = 80 * 1024;
 
 await fs.rm(outdir, { recursive: true, force: true });

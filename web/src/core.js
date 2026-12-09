@@ -45,7 +45,7 @@ export const API_ORIGIN = (() => { try { return new URL(API).origin; } catch { r
 // Lane-hosted tabs load their proxy documents from BROWSER_API, so their
 // postMessage traffic carries the lane origin rather than API_ORIGIN.
 export const BROWSER_API_ORIGIN = (() => { try { return new URL(BROWSER_API).origin; } catch { return ""; } })();
-export const VERSION = "8.54.0";
+export const VERSION = "8.55.0";
 
 export const CHROMIUM_TRY_DISABLED = false;
 export const $ = id => document.getElementById(id);
@@ -152,6 +152,8 @@ export const DEFAULT_SETTINGS = {
   extensionDeveloperMode: false, shortcuts: {}, adminToken: "", vpnAutoProfile: "", ntpTiles: null,
   challengeHandoff: true, directOnChallenge: true, directSites: [], searchSource: "web", incognitoShortcutHint: true,
   signinMode: "ask", signinLane: "relay",
+
+  helpTrainAi: null, helpTrainAiAskedAt: 0,
 
   neuralCrawlerEnabled: true, neuralCrawlerPrewarm: true, neuralCrawlerQueryExpansion: true,
   neuralCrawlerParallelSearch: true, neuralCrawlerBlockTrackers: true, neuralCrawlerProgressiveRender: true,
