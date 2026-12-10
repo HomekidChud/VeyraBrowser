@@ -8,7 +8,15 @@ export const RELAY_SCRIPT_URL = "https://raw.githubusercontent.com/HomekidChud/V
 
 // Windows package that runs the relay at sign-in. It wraps the same script
 // above, so the link points at the one build the download pages hand out.
-export const RELAY_WINDOWS_URL = "https://homekidchud.github.io/VeyraBrowser/downloads/VeyraRelay-Windows.zip";
+export const RELAY_WINDOWS_URL = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest/Veyra-Setup.exe";
+
+// The relay as a program rather than a script: one installer, lives in the
+// tray, starts with Windows and updates itself. The build publishes these three
+// files to the same release tag, so a download and the version it updates to
+// can never come from different builds.
+export const RELAY_APP_INSTALLER_URL = RELAY_WINDOWS_URL;
+export const RELAY_APP_PORTABLE_URL = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest/Veyra.exe";
+export const RELAY_APP_MANIFEST_URL = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest/latest.json";
 
 const CREDENTIAL = /^[A-Za-z0-9_-]{8,80}$/;
 const MASK = "•";

@@ -81,7 +81,7 @@
     if (saved.fontScale) document.documentElement.style.setProperty("--ui-scale", saved.fontScale);
   } catch {}
   const stylesheet = document.createElement("link");
-  stylesheet.rel = "stylesheet"; stylesheet.href = `${base}dist/app.css?v=da7f64d867c24959`; document.head.appendChild(stylesheet);
+  stylesheet.rel = "stylesheet"; stylesheet.href = `${base}dist/app.css?v=c51a2bdde0b8a69a`; document.head.appendChild(stylesheet);
   [["icon", "assets/favicon.svg", "image/svg+xml"], ["icon", "assets/favicon.ico", ""], ["apple-touch-icon", "assets/apple-touch-icon.png", ""]].forEach(([rel, href, type]) => {
     const link = document.createElement("link"); link.rel = rel; link.href = base + href; if (type) link.type = type; document.head.appendChild(link);
   });
@@ -109,7 +109,7 @@
   const startApplication = () => {
     if (appStarted) return;
     appStarted = true;
-    const app = document.createElement("script"); app.type = "module"; app.src = `${base}dist/app.js?v=67fee079da442a2e`; document.body.appendChild(app);
+    const app = document.createElement("script"); app.type = "module"; app.src = `${base}dist/app.js?v=e10f4dd735906189`; document.body.appendChild(app);
     if (location.protocol === "https:" && "serviceWorker" in navigator) {
       const privateWindow = new URLSearchParams(location.search).get("incognito") === "1";
       if (!privateWindow) navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {});

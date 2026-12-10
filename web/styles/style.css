@@ -1486,4 +1486,9 @@ body{letter-spacing:-.006em}
 .relay-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .relay-actions .btn{height:30px;padding:0 9px;font-size:.66rem}
 .relay-note{margin:8px 0 0}
+.relay-app{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg2,#0b0f16)}
+.relay-app-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.relay-app-head b{font-size:.82rem}
+.relay-app-tag{padding:1px 6px;border:1px solid var(--line);border-radius:999px;font-size:.58rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#8b98ab)}
+.relay-app p{margin:0}
 @media(max-width:540px){.relay-actions{width:100%}}

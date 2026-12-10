@@ -18,10 +18,20 @@ const relayBridge = readFileSync(new URL("../web/src/relay-bridge.js", import.me
 const appSource = readFileSync(new URL("../web/src/app.js", import.meta.url), "utf8");
 const appIndex = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
 
+// The primary download is now the app, published by the VeyraServer build job to
+// one release tag. The installer, the portable build and the update manifest are
+// written by the same job, so a download and the version it updates to cannot
+// come from different builds. The Python launcher ZIP stays as a fallback for a
+// machine that cannot run the app.
+const RELAY_APP_RELEASE = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest";
 for (const [name, page] of [["root", rootDownload], ["web", webDownload]]) {
   assert.match(page, /id="veyra-relay"/, `${name} download page has the Windows relay card`);
-  assert.match(page, /href="\.\/VeyraRelay-Windows\.zip"/, `${name} page links to the Windows ZIP`);
+  assert.ok(page.includes(`href="${RELAY_APP_RELEASE}/Veyra-Setup.exe"`), `${name} page downloads the installer`);
+  assert.ok(page.includes(`href="${RELAY_APP_RELEASE}/Veyra.exe"`), `${name} page offers the portable build`);
+  assert.ok(page.includes(RELAY_APP_RELEASE + "/latest.json"), `${name} page links the version it will update to`);
+  assert.match(page, /href="\.\/VeyraRelay-Windows\.zip"/, `${name} page still offers the ZIP launcher`);
   assert.match(page, /Download for Windows/, `${name} page labels the Windows download`);
+  assert.match(page, /Updates itself/, `${name} page says the app updates itself`);
 }
 
 for (const location of ["../downloads/VeyraRelay-Windows.zip", "../web/downloads/VeyraRelay-Windows.zip"]) {
@@ -109,8 +119,19 @@ assert.match(refreshScriptBody, /if script\.exists\(\) and script\.stat\(\)\.st_
 assert.match(readme, /never need to download this ZIP again/, "the README promises the ZIP does not need replacing");
 assert.match(readme, /reloads into it without dropping your session/, "the README says the running relay reloads itself");
 
-assert.match(relayCommand, /export const RELAY_WINDOWS_URL = "https:\/\/homekidchud\.github\.io\/VeyraBrowser\/downloads\/VeyraRelay-Windows\.zip"/);
-assert.match(settings, /Download for Windows/, "the relay card offers the Windows download");
+// Settings → Veyra VPN → Veyra Relay offers the app, and points at the same
+// tagged files the download page does — one build, three names.
+assert.match(relayCommand, /export const RELAY_WINDOWS_URL = "https:\/\/github\.com\/HomekidChud\/VeyraServer\/releases\/download\/relay-app-latest\/Veyra-Setup\.exe"/);
+assert.match(relayCommand, /export const RELAY_APP_PORTABLE_URL = "https:\/\/github\.com\/HomekidChud\/VeyraServer\/releases\/download\/relay-app-latest\/Veyra\.exe"/);
+assert.match(relayCommand, /export const RELAY_APP_MANIFEST_URL = .*relay-app-latest\/latest\.json"/);
+assert.match(settings, /function relayAppCard\(/, "the relay card builds the app download block");
+assert.match(settings, /relayAppCard\(\)\}/, "and shows it whether or not a relay is paired");
+assert.match(settings, /relayAppCard\(\)\}`;/, "and shows it under the command when one is paired");
+assert.match(settings, /data-act="relayAppNotes"/, "the card explains what the app adds");
+assert.match(settings, /function showRelayAppGuide\(/, "and that explanation exists");
+assert.match(settings, /Download installer/, "the relay card offers the installer");
+assert.match(settings, /Portable \.exe/, "the relay card offers the portable build");
+assert.match(settings, /RELAY_APP_PORTABLE_URL/, "from the shared download constants");
 assert.match(settings, /data-act="copyRelayShareLink"/, "the relay card can copy the share link");
 assert.match(settings, /\/relay#code=/, "the share link uses the relay pairing route");
 // A cached relay code can be dead on the server while the session still holds

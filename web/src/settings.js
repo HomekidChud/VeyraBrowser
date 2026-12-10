@@ -4,7 +4,7 @@ import { changeStudioAppearance, studioMarkup, wireStudio } from "./studio.js?v=
 import { performanceMarkup } from "./velocity.js?v=2";
 import { STREAM_PRESETS, streamPreset, measureVeyraConnection } from "./remote-frames.js?v=1";
 import { settingsPins, settingSearchTerms, settingTextMatches } from "./settings-model.js?v=1";
-import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL, RELAY_WINDOWS_URL } from "./relay-command.js?v=4";
+import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL, RELAY_WINDOWS_URL, RELAY_APP_PORTABLE_URL } from "./relay-command.js?v=5";
 import { BINDING_KEY_GROUPS, assignableBinding, buildShortcutBinding, shortcutClashes, storeShortcutKeys } from "./shortcuts-model.js?v=2";
 import { GUIDES } from "./settings-guides.js?v=2";
 import { SEARCH_PRIVACY, searchPrivacy } from "./search-privacy.js?v=1";
@@ -630,6 +630,10 @@ async function act(a, el) {
       hooks.openRelayOverview?.(creds.secret, creds.code);
       return;
     }
+    case "relayAppNotes": {
+      showRelayAppGuide();
+      return;
+    }
     case "applyServerConnection": {
       const view = serverView();
       const mode = view.mode;
@@ -901,6 +905,24 @@ async function relayCredentials({ fresh = false } = {}) {
   }
 }
 
+// The relay has two shapes: the one-line command above, and a program for
+// Windows that keeps itself running, updates itself, and shows what it is
+// doing. Both point at the same build, so the card offers both on every branch
+// rather than only after a command exists.
+function relayAppCard() {
+  return `
+    <div class="relay-app">
+      <div class="relay-app-head"><b>Veyra Relay for Windows</b><span class="relay-app-tag">App</span></div>
+      <p class="muted small">The same relay as a program you install once: it sits in the tray, starts with Windows, keeps working when a session ends, and updates itself. No Node, no terminal.</p>
+      <div class="relay-actions">
+        <a class="btn primary sm" href="${esc(RELAY_WINDOWS_URL)}" target="_blank" rel="noopener" download>Download installer</a>
+        <a class="btn ghost sm" href="${esc(RELAY_APP_PORTABLE_URL)}" target="_blank" rel="noopener" download>Portable .exe</a>
+        <button class="btn ghost sm" data-act="relayAppNotes">What it does</button>
+      </div>
+      <p class="muted small relay-note">Windows 10 and 11, 64-bit. The installer is unsigned, so Windows SmartScreen may ask you to keep it: More info, then Run anyway.</p>
+    </div>`;
+}
+
 async function renderRelayCard() {
   const el = $("relayCard");
   if (!el) return;
@@ -914,7 +936,7 @@ async function renderRelayCard() {
     el.innerHTML = stored?.paused
       ? `<p class="muted small">Relay disconnected. It stays off across sessions and reloads until you connect it again — nothing switches back on by itself.</p>
          <div class="relay-actions"><button class="btn primary sm" data-act="reconnectRelay">Connect relay</button></div>`
-      : `<p class="muted small">No relay is paired with this browser yet. Start a session, then copy the command below once — a signed-in relay keeps running when the session ends.</p>`;
+      : `<p class="muted small">No relay is paired with this browser yet. Start a session, then copy the command below once — a signed-in relay keeps running when the session ends.</p>${relayAppCard()}`;
     return;
   }
   const command = relayCommand(creds);
@@ -935,7 +957,46 @@ async function renderRelayCard() {
       <button class="btn ghost sm" data-act="disconnectRelay">Disconnect relay</button>
       ${creds.permanent ? `<button class="btn danger sm" data-act="revokeRelay">Turn off relay</button>` : ""}
     </div>
-    <p class="muted small relay-note">${esc(relayStatusText(creds))} This relay stays connected across sessions and reloads, and only Disconnect relay ends it. Paste it in Terminal on the machine whose connection the site should see. On a phone, install Termux and use the Android command; it installs Node if needed and the relay holds its own wake lock. The secret is masked here and copied in full. ${esc(relayLifetimeText(creds))}</p>`;
+    <p class="muted small relay-note">${esc(relayStatusText(creds))} This relay stays connected across sessions and reloads, and only Disconnect relay ends it. Paste it in Terminal on the machine whose connection the site should see. On a phone, install Termux and use the Android command; it installs Node if needed and the relay holds its own wake lock. The secret is masked here and copied in full. ${esc(relayLifetimeText(creds))}</p>
+    ${relayAppCard()}`;
+}
+
+// What the Windows app adds over the one-line command, in the same plain
+// dialog style as the VPN node guide. Links point at the same release the card
+// downloads from, so nothing here can drift from the files it describes.
+function showRelayAppGuide() {
+  const modal = document.createElement("dialog");
+  modal.className = "vpn-node-guide";
+  modal.innerHTML = `
+    <form method="dialog" style="max-width:640px;padding:0">
+      <div style="padding:28px 32px">
+        <h2 style="margin:0 0 4px;font-size:20px">Veyra Relay for Windows</h2>
+        <p class="muted" style="margin:0 0 20px;font-size:14px">The relay as a program instead of a command you keep running.</p>
+        <div style="background:#1a1d24;border:1px solid #2a2e36;border-radius:12px;padding:20px;margin-bottom:16px">
+          <h3 style="font-size:15px;margin:0 0 12px">What it does</h3>
+          <ul style="margin:0;padding-left:20px;line-height:1.8;font-size:13px;color:#aab5c4">
+            <li>Pairs once with this account, then starts with Windows and waits in the tray.</li>
+            <li>Keeps running after the browsing session that paired it ends, so pages stay on your connection.</li>
+            <li>Shows a status window: the tunnel, the computers on this relay code, and what each one is doing.</li>
+            <li>Checks for updates itself, downloads the new build, and restarts into it when you press Restart and install.</li>
+            <li>Relay VPN and downloads: files fetched through your relay land on your computer, not in the browser.</li>
+          </ul>
+        </div>
+        <div style="background:#1a1d24;border:1px solid #2a2e36;border-radius:12px;padding:20px;margin-bottom:16px">
+          <h3 style="font-size:15px;margin:0 0 8px">Which file</h3>
+          <p style="margin:0;font-size:13px;color:#aab5c4;line-height:1.6"><b>Download installer</b> installs it for this user, adds it to Startup, and can be uninstalled from Windows settings. <b>Portable .exe</b> is the same program as one file, for a USB stick or a machine you do not want to install to.</p>
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+          <button type="button" class="btn ghost" id="relayAppClose">Close</button>
+          <a class="btn ghost" href="${esc(RELAY_APP_PORTABLE_URL)}" target="_blank" rel="noopener" download>Portable .exe</a>
+          <a class="btn" href="${esc(RELAY_WINDOWS_URL)}" target="_blank" rel="noopener" download>Download installer</a>
+        </div>
+      </div>
+    </form>`;
+  document.body.appendChild(modal);
+  modal.querySelector("#relayAppClose")?.addEventListener("click", () => { modal.close(); modal.remove(); });
+  modal.addEventListener("close", () => modal.remove());
+  modal.showModal();
 }
 
 async function decodeVeyraNodeCode(input) {
