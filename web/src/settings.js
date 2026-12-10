@@ -936,7 +936,7 @@ async function renderRelayCard() {
     el.innerHTML = stored?.paused
       ? `<p class="muted small">Relay disconnected. It stays off across sessions and reloads until you connect it again — nothing switches back on by itself.</p>
          <div class="relay-actions"><button class="btn primary sm" data-act="reconnectRelay">Connect relay</button></div>`
-      : `<p class="muted small">No relay is paired with this browser yet. Start a session, then copy the command below once — a signed-in relay keeps running when the session ends.</p>${relayAppCard()}`;
+      : `<p class="muted small">No relay is paired with this browser yet. Install the app below and pair it once, or start a session and copy the one-line command.</p>${relayAppCard()}`;
     return;
   }
   const command = relayCommand(creds);
