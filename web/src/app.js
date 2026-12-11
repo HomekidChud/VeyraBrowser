@@ -1535,6 +1535,17 @@ function relayHas(cap) {
 }
 // One job for the computer, whatever it is: fetch a file, open one, or send one
 // back. All three need the same credentials and the same live relay.
+// Why a job cannot reach the computer right now, in words the visitor can act
+// on. Null when nothing is in the way and the attempt should be made.
+function relayBlockedReason(cap) {
+  if (!relayHealth.connected) return "Your computer is not connected. Open the relay on it, then try again.";
+  if (!relayOnlyActive()) return "This session is running on Fast Proxy, not on your computer. Start the relay from this session to use your PC.";
+  if (!relayHas(cap)) return cap === "open"
+    ? "This relay is too old to open files. Update it on your computer."
+    : "This relay is too old to send files back. Update it on your computer.";
+  if (!relayTaskCreds()) return "This session is not paired with the relay. Copy a fresh command from Settings and start it on your computer.";
+  return null;
+}
 async function relayTask(kind, body) {
   if (!relayHas(kind)) return null;
   const creds = relayTaskCreds();
@@ -4728,6 +4739,8 @@ function renderDownloads() {
     // back to Veyra so it can be opened anywhere.
     if (b.dataset.openPc || b.dataset.send) {
       const open = !!b.dataset.openPc;
+      const why = relayBlockedReason(open ? "open" : "share");
+      if (why) { toast(why, { kind: "err" }); return; }
       b.disabled = true;
       const answer = await relayTask(open ? "open" : "share", { path: d.savedOnPc });
       b.disabled = false;
