@@ -1512,6 +1512,34 @@ function relayRendersPages() {
 function relayCanPress() {
   return relayOnlyActive() && (relayHealth.caps || []).includes("act");
 }
+// A file saved in Veyra is written on the visitor's computer, not in this tab:
+// the disk and the connection are there, and a big file has no business being
+// capped by a browser's memory.
+function relayDownloadCreds() {
+  const s = state.session?.relayCode ? state.session : storedRelayCreds();
+  return s?.relayCode && s?.relaySecret ? { code: String(s.relayCode), secret: String(s.relaySecret) } : null;
+}
+// A relay that reported no capability list predates it, so the attempt is still
+// worth making; one that reported a list without this capability cannot take it.
+function relayCanDownload() {
+  const caps = relayHealth.caps || [];
+  return relayOnlyActive() && (!caps.length || caps.includes("download"));
+}
+async function downloadOnRelay(url, name) {
+  const creds = relayCanDownload() && relayDownloadCreds();
+  if (!creds) return null;
+  try {
+    const answer = await api(`/api/relay/task?code=${encodeURIComponent(creds.code)}`, {
+      method: "POST",
+      headers: { "x-veyra-relay-secret": creds.secret },
+      json: { kind: "download", url, name: name || "" },
+      // The computer keeps what it fetches; a slow line is not a failure, and
+      // the server gives up on the job long before this does.
+      timeoutMs: 200000
+    });
+    return answer?.ok && answer.path ? answer : null;
+  } catch { return null; }
+}
 // The relay outlives the browsing session on purpose: the program on the
 // visitor's computer keeps polling, and a signed-in account's relay identity is
 // durable. Only the session object was holding the credentials, so ending a
@@ -4621,6 +4649,16 @@ function trimDownloads() {
 }
 export async function startDownload(url, name = "") {
   if (!/^https?:\/\//i.test(url || "")) return;
+  // The relay first: the file belongs in the visitor's own Downloads, where it
+  // survives this tab, this session and the browser's memory limit.
+  const onPc = await downloadOnRelay(url, name);
+  if (onPc) {
+    const size = Number(onPc.size) || 0;
+    const saved = { id: uid(), time: new Date().toISOString(), url, name: safeDownloadName(onPc.name || name || pathOf(url), hostOf(url) || "download"), status: "complete", received: size, total: size, savedOnPc: String(onPc.path || "") };
+    state.downloads.unshift(saved); trimDownloads(); saveDownloads(); renderDownloads(); hooks.onDownloadsChanged?.();
+    toast(`Saved on your PC: ${saved.name}`, { action: () => openInternal("downloads"), actionLabel: "Show" });
+    return;
+  }
   let session; try { session = await ensureSession(); } catch (e) { toast(e.message, { kind: "err" }); return; }
   const item = { id: uid(), time: new Date().toISOString(), url, name: safeDownloadName(name || pathOf(url), hostOf(url) || "download"), status: "starting", received: 0, total: 0 };
   state.downloads.unshift(item); trimDownloads(); saveDownloads(); renderDownloads(); hooks.onDownloadsChanged?.();
@@ -4664,7 +4702,7 @@ function renderDownloads() {
   const list = state.downloads.filter(d => !q || (d.name + d.url).toLowerCase().includes(q));
   if (!list.length) { box.innerHTML = `<div class="empty"><svg><use href="#i-download"/></svg><b>${q ? "No matching downloads" : "No downloads yet"}</b><span>Files you save through Veyra show up here.</span></div>`; return; }
   box.innerHTML = list.map(d => { const pct = d.total ? Math.round(d.received / d.total * 100) : 0; const live = state.downloadControllers.has(d.id);
-    return `<div class="row-item"><svg><use href="#i-file"/></svg><div class="ri-main"><b>${esc(d.name)}</b><span>${esc(displayUrl(d.url))}</span>${live ? `<div class="progress"><i style="width:${d.total ? pct : 30}%"></i></div>` : ""}</div>
+    return `<div class="row-item"><svg><use href="#i-file"/></svg><div class="ri-main"><b>${esc(d.name)}</b><span>${esc(displayUrl(d.url))}${d.savedOnPc ? ", saved on your PC" : ""}</span>${live ? `<div class="progress"><i style="width:${d.total ? pct : 30}%"></i></div>` : ""}</div>
     <span class="pill ${d.status === "complete" ? "ok" : d.status === "failed" ? "err" : d.status === "cancelled" ? "" : "accent"}">${live ? (d.total ? pct + "%" : fmtBytes(d.received)) : esc(d.status)}${d.status === "complete" && d.total ? " · " + fmtBytes(d.total) : ""}</span>
     <time>${esc(timeAgo(d.time))}</time>
     ${live ? `<button class="btn ghost sm" data-cancel="${d.id}">Cancel</button>` : `<button class="icon-btn sm" title="Download again" data-again="${d.id}"><svg><use href="#i-reload"/></svg></button><button class="icon-btn sm" title="Remove from list" data-rm="${d.id}"><svg><use href="#i-x"/></svg></button>`}</div>`; }).join("");
