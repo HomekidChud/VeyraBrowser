@@ -14,6 +14,10 @@ const relaySource = readServerFile("relay/veyra-relay.js");
 
 assert.match(appSource, /function relayCanDownload\(\)[\s\S]*?caps\.includes\("download"\)/,
   "the app reads the download capability the relay advertises");
+assert.match(appSource, /const creds = session\?\.relayCode && session\?\.relaySecret \? \{ code: String\(session\.relayCode\), secret: String\(session\.relaySecret\) \} : storedRelayCreds\(\);/,
+  "the session's credentials are used, and the kept ones when the session has none");
+assert.match(appSource, /if \(!creds \|\| !relayHealth\.connected \|\| relayHealth\.code !== creds\.code\) return null;/,
+  "the job goes only to the relay that is carrying this session");
 assert.match(appSource, /\/api\/relay\/task\?code=\$\{encodeURIComponent\(creds\.code\)\}/,
   "the download is handed to the relay with the pairing code it belongs to");
 assert.match(appSource, /"x-veyra-relay-secret": creds\.secret/,
