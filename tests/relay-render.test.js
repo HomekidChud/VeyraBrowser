@@ -47,7 +47,7 @@ assert.match(appSource, /hostNeedsBrowser: relayNeedsRender\(url\)/,
   "the render decision is told a Google search needs a browser");
 assert.match(relaySource, /if \(job && job\.kind === "render"\) return renderPage\(job\);/,
   "the relay program handles a render job");
-assert.match(relaySource, /const caps = \["download", "open"\];\n  if \(BROWSER_MODE && !browserDisabled && \(browserState \|\| findBrowser\(\)\)\) caps\.push\("render", "act"\);/,
+assert.match(relaySource, /const caps = \["download", "open", "share"\];\n  if \(BROWSER_MODE && !browserDisabled && \(browserState \|\| findBrowser\(\)\)\) caps\.push\("render", "act"\);/,
   "the relay advertises render only while its browser is usable, and offers the disk whether or not it has one");
 
 console.log("Relay render checks passed");
