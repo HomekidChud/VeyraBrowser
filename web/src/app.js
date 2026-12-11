@@ -1516,8 +1516,12 @@ function relayCanPress() {
 // the disk and the connection are there, and a big file has no business being
 // capped by a browser's memory.
 function relayDownloadCreds() {
-  const s = state.session?.relayCode ? state.session : storedRelayCreds();
-  return s?.relayCode && s?.relaySecret ? { code: String(s.relayCode), secret: String(s.relaySecret) } : null;
+  const session = state.session;
+  // The session's own credentials first, then the ones kept from the relay the
+  // visitor connected earlier. A paused relay is not polling, so it would take
+  // the job and never answer it.
+  const creds = session?.relayCode && session?.relaySecret ? { code: String(session.relayCode), secret: String(session.relaySecret) } : storedRelayCreds();
+  return creds?.code && creds?.secret && !creds.paused ? { code: String(creds.code), secret: String(creds.secret) } : null;
 }
 // A relay that reported no capability list predates it, so the attempt is still
 // worth making; one that reported a list without this capability cannot take it.
@@ -1527,7 +1531,9 @@ function relayCanDownload() {
 }
 async function downloadOnRelay(url, name) {
   const creds = relayCanDownload() && relayDownloadCreds();
-  if (!creds) return null;
+  // The job goes to the relay carrying this session, not to whichever code the
+  // history happens to hold.
+  if (!creds || !relayHealth.connected || relayHealth.code !== creds.code) return null;
   try {
     const answer = await api(`/api/relay/task?code=${encodeURIComponent(creds.code)}`, {
       method: "POST",
