@@ -13,8 +13,10 @@ const outdir = path.join(web, "dist");
 // browser, not on the document Veyra displays), which costs a few hundred
 // gzip bytes of click plumbing. Everything else stays inside the old ceiling.
 // The training-help prompt and its contribution sender add a few hundred
-// bytes: a one-off question, a settings toggle and one small POST.
-const maxGzipBytes = 194 * 1024;
+// bytes: a one-off question, a settings toggle and one small POST. Handing a
+// download to the relay's own computer adds a capability check and one job
+// POST, which is what lets a large file skip this tab entirely.
+const maxGzipBytes = 196 * 1024;
 const maxCssGzipBytes = 80 * 1024;
 
 await fs.rm(outdir, { recursive: true, force: true });
