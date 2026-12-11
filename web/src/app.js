@@ -1515,35 +1515,40 @@ function relayCanPress() {
 // A file saved in Veyra is written on the visitor's computer, not in this tab:
 // the disk and the connection are there, and a big file has no business being
 // capped by a browser's memory.
-function relayDownloadCreds() {
+function relayTaskCreds() {
   const session = state.session;
   // The session's own credentials first, then the ones kept from the relay the
   // visitor connected earlier. A paused relay is not polling, so it would take
   // the job and never answer it.
   const creds = session?.relayCode && session?.relaySecret ? { code: String(session.relayCode), secret: String(session.relaySecret) } : storedRelayCreds();
-  return creds?.code && creds?.secret && !creds.paused ? { code: String(creds.code), secret: String(creds.secret) } : null;
-}
-// A relay that reported no capability list predates it, so the attempt is still
-// worth making; one that reported a list without this capability cannot take it.
-function relayCanDownload() {
-  const caps = relayHealth.caps || [];
-  return relayOnlyActive() && (!caps.length || caps.includes("download"));
-}
-async function downloadOnRelay(url, name) {
-  const creds = relayCanDownload() && relayDownloadCreds();
   // The job goes to the relay carrying this session, not to whichever code the
-  // history happens to hold.
-  if (!creds || !relayHealth.connected || relayHealth.code !== creds.code) return null;
+  // history happens to hold, and never to one that has stopped polling.
+  return creds?.code && creds?.secret && !creds.paused && relayHealth.connected && relayHealth.code === String(creds.code)
+    ? { code: String(creds.code), secret: String(creds.secret) } : null;
+}
+// Whether the relay can do a thing at all. A relay that reported no capability
+// list predates it, so the attempt is still worth making; one that reported a
+// list without this capability cannot help.
+function relayHas(cap) {
+  const caps = relayHealth.caps || [];
+  return relayOnlyActive() && (!caps.length || caps.includes(cap));
+}
+// One job for the computer, whatever it is: fetch a file, open one, or send one
+// back. All three need the same credentials and the same live relay.
+async function relayTask(kind, body) {
+  if (!relayHas(kind)) return null;
+  const creds = relayTaskCreds();
+  if (!creds) return null;
   try {
     const answer = await api(`/api/relay/task?code=${encodeURIComponent(creds.code)}`, {
       method: "POST",
       headers: { "x-veyra-relay-secret": creds.secret },
-      json: { kind: "download", url, name: name || "" },
-      // The computer keeps what it fetches; a slow line is not a failure, and
-      // the server gives up on the job long before this does.
+      json: { kind, ...body },
+      // A file the computer fetches or uploads is not a page: a slow line is not
+      // a failure, and the server gives up on the job before this does.
       timeoutMs: 200000
     });
-    return answer?.ok && answer.path ? answer : null;
+    return answer?.ok ? answer : null;
   } catch { return null; }
 }
 // The relay outlives the browsing session on purpose: the program on the
@@ -2227,7 +2232,11 @@ function startSessionHeartbeat() {
     if (document.visibilityState !== "visible" || Date.now() - state.lastUserActivity > 55000) return;
     try {
       const body = await api(`/api/session/${encodeURIComponent(s.id)}/heartbeat`, { method: "POST", timeoutMs: 8000 });
-      if (body?.remainingMs != null && s.expiresAt !== Infinity) s.expiresAt = Date.now() + Number(body.remainingMs);
+      // The server decides: a relay-held session is unlimited, and one that lost
+      // its relay goes back to whatever is left of the plan's minutes. Only
+      // trusting a finite number would leave a countdown that never comes back.
+      if (body?.unlimited || body?.relayHeld) s.expiresAt = Infinity;
+      else if (body?.remainingMs != null) s.expiresAt = Date.now() + Number(body.remainingMs);
     } catch (e) { if (e.code !== "SESSION_EXPIRED") addLog("debug", `Session heartbeat skipped: ${e.message}`); }
   }, 20000);
 }
@@ -2317,7 +2326,7 @@ export function sessionRemaining() { const s = state.session; return s ? Math.ma
 function tickSession() {
   const pill = $("sessionPill"), txt = $("sessionTime"); const s = state.session;
   if (!s) { pill.className = "session-pill idle"; txt.textContent = state.serverLimitMs ? fmtClock(state.serverLimitMs) : "—"; pill.title = `No session yet. A ${fmtClock(state.serverLimitMs)} session starts when you open a website.`; return; }
-  if (s.expiresAt === Infinity) { pill.className = "session-pill live"; txt.textContent = "Live"; pill.title = "Session has no time limit"; return; }
+  if (s.expiresAt === Infinity) { pill.className = "session-pill live"; txt.textContent = "No limit"; pill.title = "No time limit: your relay is doing the work on your own computer."; return; }
   const left = s.expiresAt - Date.now();
   const clock = fmtClock(left);
   const tone = "session-pill " + (left <= 10000 ? "crit" : left <= 30000 ? "warn" : "live");
@@ -4657,8 +4666,8 @@ export async function startDownload(url, name = "") {
   if (!/^https?:\/\//i.test(url || "")) return;
   // The relay first: the file belongs in the visitor's own Downloads, where it
   // survives this tab, this session and the browser's memory limit.
-  const onPc = await downloadOnRelay(url, name);
-  if (onPc) {
+  const onPc = await relayTask("download", { url, name: name || "" });
+  if (onPc?.path) {
     const size = Number(onPc.size) || 0;
     const saved = { id: uid(), time: new Date().toISOString(), url, name: safeDownloadName(onPc.name || name || pathOf(url), hostOf(url) || "download"), status: "complete", received: size, total: size, savedOnPc: String(onPc.path || "") };
     state.downloads.unshift(saved); trimDownloads(); saveDownloads(); renderDownloads(); hooks.onDownloadsChanged?.();
@@ -4711,9 +4720,25 @@ function renderDownloads() {
     return `<div class="row-item"><svg><use href="#i-file"/></svg><div class="ri-main"><b>${esc(d.name)}</b><span>${esc(displayUrl(d.url))}${d.savedOnPc ? ", saved on your PC" : ""}</span>${live ? `<div class="progress"><i style="width:${d.total ? pct : 30}%"></i></div>` : ""}</div>
     <span class="pill ${d.status === "complete" ? "ok" : d.status === "failed" ? "err" : d.status === "cancelled" ? "" : "accent"}">${live ? (d.total ? pct + "%" : fmtBytes(d.received)) : esc(d.status)}${d.status === "complete" && d.total ? " · " + fmtBytes(d.total) : ""}</span>
     <time>${esc(timeAgo(d.time))}</time>
-    ${live ? `<button class="btn ghost sm" data-cancel="${d.id}">Cancel</button>` : `<button class="icon-btn sm" title="Download again" data-again="${d.id}"><svg><use href="#i-reload"/></svg></button><button class="icon-btn sm" title="Remove from list" data-rm="${d.id}"><svg><use href="#i-x"/></svg></button>`}</div>`; }).join("");
-  box.onclick = e => { const b = e.target.closest("button"); if (!b) return; const d = state.downloads.find(x => x.id === (b.dataset.cancel || b.dataset.again || b.dataset.rm)); if (!d) return;
-    if (b.dataset.cancel) state.downloadControllers.get(d.id)?.abort(); else if (b.dataset.again) startDownload(d.url, d.name); else { state.downloads.splice(state.downloads.indexOf(d), 1); saveDownloads(); renderDownloads(); } };
+    ${live ? `<button class="btn ghost sm" data-cancel="${d.id}">Cancel</button>` : `${d.savedOnPc ? `<span class="row-acts"><button class="btn ghost sm" data-open-pc="${d.id}" title="Open it with the programs on your computer">Open</button><button class="btn ghost sm" data-send="${d.id}" title="Upload it to Veyra and get a link">Send to Veyra</button></span>` : ""}<button class="icon-btn sm" title="Download again" data-again="${d.id}"><svg><use href="#i-reload"/></svg></button><button class="icon-btn sm" title="Remove from list" data-rm="${d.id}"><svg><use href="#i-x"/></svg></button>`}</div>`; }).join("");
+  box.onclick = async e => { const b = e.target.closest("button"); if (!b) return; const d = state.downloads.find(x => x.id === (b.dataset.cancel || b.dataset.again || b.dataset.rm || b.dataset.openPc || b.dataset.send)); if (!d) return;
+    if (b.dataset.cancel) { state.downloadControllers.get(d.id)?.abort(); return; }
+    if (b.dataset.again) { startDownload(d.url, d.name); return; }
+    // The two things a file on the computer is for: open it there, or hand it
+    // back to Veyra so it can be opened anywhere.
+    if (b.dataset.openPc || b.dataset.send) {
+      const open = !!b.dataset.openPc;
+      b.disabled = true;
+      const answer = await relayTask(open ? "open" : "share", { path: d.savedOnPc });
+      b.disabled = false;
+      if (!answer) { toast(open ? "Your relay could not open that file." : "Your relay could not send that file back.", { kind: "err" }); return; }
+      if (open) { toast(`Opened ${d.name} on your PC`); return; }
+      d.sharedUrl = answer.url;
+      saveDownloads(); renderDownloads();
+      toast(`Sent to Veyra: ${d.name}`, { action: () => go(answer.url, { newTab: true }), actionLabel: "Open" });
+      return;
+    }
+    state.downloads.splice(state.downloads.indexOf(d), 1); saveDownloads(); renderDownloads(); };
 }
 
 function renderHistory() {

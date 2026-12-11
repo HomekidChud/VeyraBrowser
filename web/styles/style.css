@@ -446,9 +446,10 @@ textarea.input{height:auto;padding:10px 12px;resize:vertical;font-family:var(--f
 .head-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .list{display:grid;gap:4px}
 .list-group{margin:18px 0 6px;font-size:.8em;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
-.row-item{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:var(--r);background:var(--surface);border:1px solid var(--line)}
+.row-item{display:flex;align-items:center;flex-wrap:wrap;row-gap:8px;gap:12px;padding:10px 12px;border-radius:var(--r);background:var(--surface);border:1px solid var(--line)}
+.row-item>.row-acts{display:flex;align-items:center;gap:8px;margin-left:auto}
 .row-item:hover{border-color:var(--line-2)}
-.row-item .ri-main{flex:1;min-width:0;display:grid;gap:2px}
+.row-item .ri-main{flex:1 1 190px;min-width:0;display:grid;gap:2px}
 .row-item .ri-main b,.row-item .ri-main span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row-item .ri-main span{color:var(--muted);font-size:.86em}
 .row-item time{color:var(--muted);font-size:.84em;font-variant-numeric:tabular-nums}
