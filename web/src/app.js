@@ -5275,7 +5275,7 @@ async function renderRelayOverview(tab) {
       if (activeTab() !== tab || tab.view !== "relay-overview") return;
       // A dropped refresh must not wipe a working view: only show the failure
       // state when there is nothing on screen yet.
-      if (!box.querySelector(".relay-stats")) box.innerHTML = relayOverviewMarkup({}, creds, e.message || "The relay overview could not load.");
+      if (!box.querySelector(".rl-grid")) box.innerHTML = relayOverviewMarkup({}, creds, e.message || "The relay overview could not load.");
       const retry = box.querySelector("#relayOverviewRetry");
       if (retry) retry.onclick = () => paint({ force: true });
     } finally { relayOverviewBusy = false; }
