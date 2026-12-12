@@ -4,7 +4,7 @@ import { changeStudioAppearance, studioMarkup, wireStudio } from "./studio.js?v=
 import { performanceMarkup } from "./velocity.js?v=2";
 import { STREAM_PRESETS, streamPreset, measureVeyraConnection } from "./remote-frames.js?v=1";
 import { settingsPins, settingSearchTerms, settingTextMatches } from "./settings-model.js?v=1";
-import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL, RELAY_WINDOWS_URL, RELAY_APP_PORTABLE_URL, RELAY_APP_MAC_ARM_URL, RELAY_APP_MAC_INTEL_URL, RELAY_APP_ANDROID_URL } from "./relay-command.js?v=6";
+import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL, RELAY_WINDOWS_URL, RELAY_APP_PORTABLE_URL, RELAY_APP_MAC_ARM_URL, RELAY_APP_MAC_INTEL_URL, RELAY_APP_ANDROID_URL, RELAY_APP_MAC_INSTALL_COMMAND } from "./relay-command.js?v=7";
 import { BINDING_KEY_GROUPS, assignableBinding, buildShortcutBinding, shortcutClashes, storeShortcutKeys } from "./shortcuts-model.js?v=2";
 import { GUIDES } from "./settings-guides.js?v=2";
 import { SEARCH_PRIVACY, searchPrivacy } from "./search-privacy.js?v=1";
@@ -206,7 +206,7 @@ function systemSection() {
     ${server.mode !== "automatic" || serverDraft ? button("Apply server connection", server.mode === "automatic" ? "Go back to hosted Veyra and reload." : "Checks that /health answers, then reloads Veyra using that server. Nothing is saved if it does not answer.", "applyServerConnection", server.mode === "automatic" ? "Use hosted Veyra" : "Apply and reload", "btn primary") : ""}
     ${serverDraft ? button("Discard server change", "Goes back to the server Veyra is using now.", "discardServerDraft", "Discard", "btn ghost") : ""}
     ${toggle("youtubeInline", "Inline YouTube player", "Use YouTube’s official player in the video area on eligible watch pages. The player connects directly to YouTube and is off with Veyra VPN or private browsing.")}
-    ${select("pageEngine", "Page engine", "Which engine loads every page. Veyra Relay sends all of this session's traffic through the relay running on your own computer, so sites see your home connection, challenges are solved by your own browser, and nothing is escalated to the hosted Chromium lane. Fast proxy is Veyra's lightweight renderer on Veyra's address. Chromium is the full hosted browser lane.", [["relay", "Veyra Relay (my computer)"], ["proxy", "Fast proxy"], ["browser", "Chromium (browser lane)"], ["auto", "Automatic"]])}
+    ${select("pageEngine", "Page engine", "Which engine loads every page. The Relay engines send all traffic through the relay on your own computer, so sites see your home connection. Relay Proxy fetches every request there and opens a browser only when a site challenges it. Relay Chromium renders every page in the Chromium on your computer (needs the desktop app and an installed browser, not a phone). Relay Chromium + Relay Proxy does that and falls back to the proxy if rendering fails. Fast proxy is Veyra's lightweight renderer on Veyra's address. Chromium is the full hosted browser lane.", [["relay", "Relay Proxy (my computer)"], ["relay-chromium", "Relay Chromium (my computer)"], ["relay-both", "Relay Chromium + Relay Proxy (my computer)"], ["proxy", "Fast proxy"], ["browser", "Chromium (browser lane)"], ["auto", "Automatic"]])}
     ${select("runtime", "Page loading strategy", "How the chosen engine is driven. Fast proxy renders most sites quickly without a heavyweight browser. The crawler accelerates the current page only: the proxy paints first, critical assets start early, then bounded discovery warms additional required assets without crawling the whole site during your session. Relay and Chromium ignore this.", [["proxy", "Fast proxy (recommended)"], ["crawler", "Fast proxy + page accelerator"], ["combined", "All combined (fastest adaptive)"], ["auto", "Automatic"]])}
     ${toggle("searchViaRelay", "Search through my relay", "Sends web and category searches down the Veyra Relay running on your computer, so search engines see your connection instead of Veyra's address. Turn it off to keep pages on the relay and search on Veyra's engine.")}
     ${row("Relay overview", "Watch what your relay is doing right now: connection, queue, hosts and the most recent requests, with nothing from your cookies or request bodies.", `<button class="btn" data-act="openRelayOverview">Open relay overview</button>`)}
@@ -930,7 +930,7 @@ function relayAppCard() {
         </div>
         <div class="relay-app-plat">
           <div class="relay-app-plat-head"><b>macOS</b><span>Apple silicon or Intel</span></div>
-          <p class="relay-app-hint">macOS 11 or newer, not notarised: right-click Veyra, then Open the first time.</p>
+          <p class="relay-app-hint">macOS 11 or newer, not notarised. If macOS says Veyra is damaged or cannot be verified, paste this in Terminal instead of the disk image: <code>${esc(RELAY_APP_MAC_INSTALL_COMMAND)}</code></p>
           <div class="relay-app-actions">
             <a class="btn primary sm" href="${esc(RELAY_APP_MAC_ARM_URL)}" target="_blank" rel="noopener" download>Apple silicon</a>
             <a class="btn ghost sm" href="${esc(RELAY_APP_MAC_INTEL_URL)}" target="_blank" rel="noopener" download>Intel</a>

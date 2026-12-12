@@ -24,6 +24,10 @@ export const RELAY_APP_MANIFEST_URL = "https://github.com/HomekidChud/VeyraServe
 // handed an .exe, and a phone gets the APK rather than a package it cannot run.
 export const RELAY_APP_MAC_ARM_URL = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-macos-latest/Veyra-arm64.dmg";
 export const RELAY_APP_MAC_INTEL_URL = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-macos-latest/Veyra-x64.dmg";
+// Installs the Mac app from Terminal. A browser marks everything it downloads,
+// and macOS refuses a marked app that is not notarised with "Veyra is damaged".
+// curl does not mark its downloads, so this opens first time.
+export const RELAY_APP_MAC_INSTALL_COMMAND = "curl -fsSL https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-macos-latest/install-mac.sh | bash";
 export const RELAY_APP_ANDROID_URL = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-android-latest/Veyra-Android.apk";
 
 const CREDENTIAL = /^[A-Za-z0-9_-]{8,80}$/;

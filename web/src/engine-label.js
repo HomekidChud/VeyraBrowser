@@ -14,7 +14,7 @@
  */
 export function engineLabel({
   localPage, directSite, relayConnected, relayMode, renderCapable,
-  browserStreamed, failoverReason, relayPending
+  browserStreamed, failoverReason, relayPending, pageEngine
 } = {}) {
   if (localPage) {
     return {
@@ -27,6 +27,16 @@ export function engineLabel({
   // "fallback" is the relay answering that it cannot carry this session, so the
   // page really is on the proxy lane and must not be labelled with the relay.
   if (relayConnected && relayMode !== "fallback") {
+    // The Chromium engines are only what carried the page when this computer
+    // can actually render. A relay without a browser (a phone, a machine with
+    // no Chrome) is still a relay, so it keeps the plain name rather than
+    // claiming a browser that is not there.
+    if (renderCapable && pageEngine === "relay-chromium") {
+      return { label: "Relay Chromium", tone: "ok", note: "your computer · every page rendered in Chromium" };
+    }
+    if (renderCapable && pageEngine === "relay-both") {
+      return { label: "Relay Chromium + Relay Proxy", tone: "ok", note: "your computer · Chromium, with the proxy as backup" };
+    }
     return {
       label: "Veyra Relay",
       tone: "ok",
