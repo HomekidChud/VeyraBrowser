@@ -1566,22 +1566,47 @@ body{letter-spacing:-.006em}
 dialog.vpn-node-guide{padding:0;max-width:min(640px,calc(100vw - 24px));border:1px solid var(--line);border-radius:16px;background:#14171e;color:var(--text,#e8eaf0);box-shadow:0 28px 70px rgba(0,0,0,.55);overflow:auto}
 dialog.vpn-node-guide::backdrop{background:rgba(6,9,14,.68)}
 dialog.vpn-node-guide:focus-visible{outline:none}
-.relay-app{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg2,#0b0f16)}
-.relay-app-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}
-.relay-app-head b{font-size:.82rem}
-.relay-app-tag{padding:1px 6px;border:1px solid var(--line);border-radius:999px;font-size:.58rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#8b98ab)}
-.relay-app p{margin:0}
-/* One row per platform, so the three downloads read as one list rather than as
-   a Windows card with two afterthoughts hanging off it. */
-.relay-app-gets{list-style:none;margin:12px 0 0;padding:0}
-.relay-app-gets li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
-.relay-app-gets li:first-child{border-top:0;padding-top:2px}
-.relay-app-os{flex:0 0 66px;font-size:.6rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#8b98ab)}
-.relay-app-gets .btn{height:28px;padding:0 9px;font-size:.66rem}
-/* Three machines, three caveats. As blocks they read as a list; a run of <br>s
-   inside one paragraph reads as one long sentence. */
-.relay-app .relay-note{margin-top:10px;line-height:1.55}
-.relay-note span{display:block}
-.relay-note span + span{margin-top:5px}
-@media(max-width:540px){.relay-actions{width:100%}
-  .relay-app-os{flex-basis:100%}}
+/* Relay app download card — the install-once program, beside the one-line command. */
+.relay-app{margin-top:14px;overflow:hidden;border:1px solid var(--set-border,#242d3a);border-radius:14px;background:linear-gradient(160deg,#151c26,#0f151e);box-shadow:0 22px 48px -30px rgba(0,0,0,.85)}
+.relay-app-head{display:flex;align-items:flex-start;gap:12px;padding:17px 20px;border-bottom:1px solid var(--set-border-soft,#1b2430)}
+.relay-app-icon{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:11px;color:#98b7ff;background:rgba(152,183,255,.12);border:1px solid rgba(152,183,255,.24)}
+.relay-app-icon svg{width:18px;height:18px}
+.relay-app-title{display:grid;gap:3px;flex:1;min-width:0}
+.relay-app-title b{color:#eef4fd;font-size:.92rem;font-weight:750;letter-spacing:-.012em}
+.relay-app-title span{color:#8492a6;font-size:.7rem;line-height:1.45}
+.relay-app-tag{flex:none;padding:3px 9px;border-radius:999px;border:1px solid rgba(152,183,255,.28);background:rgba(152,183,255,.1);color:#a8c2ff;font-size:.57rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.relay-app-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:14px 20px 0}
+.relay-app-plat{display:flex;flex-direction:column;gap:8px;padding:13px;border:1px solid #2a3546;border-radius:11px;background:#0e141c}
+.relay-app-plat-head{display:grid;gap:2px}
+.relay-app-plat-head b{color:#e3ebf6;font-size:.8rem;font-weight:750}
+.relay-app-plat-head span{color:#74839a;font-size:.62rem;letter-spacing:.01em}
+.relay-app-hint{margin:0;color:#75849a;font-size:.6rem;line-height:1.45}
+.relay-app-actions{display:flex;flex-direction:column;gap:6px;margin-top:auto;padding-top:2px}
+.relay-app-actions .btn{justify-content:center;height:32px;padding:0 10px;border-radius:8px;font-size:.68rem}
+.relay-app-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:13px 20px 15px}
+.relay-app-foot-note{color:#6f7e92;font-size:.64rem}
+.relay-app-foot .btn{height:30px;padding:0 12px;font-size:.68rem}
+
+/* The "What it does" guide, opened from the app card. */
+.relay-guide{max-width:min(680px,calc(100vw - 24px))!important;padding:0;border:1px solid #2a3546;border-radius:16px;background:linear-gradient(165deg,#151c26,#101620);color:#e8eef8;box-shadow:0 30px 80px -20px rgba(0,0,0,.8)}
+.relay-guide-form{margin:0;max-width:none;padding:0}
+.relay-guide-head{display:flex;align-items:flex-start;gap:13px;padding:24px 28px 18px;border-bottom:1px solid #1e2833}
+.relay-guide-icon{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;color:#98b7ff;background:rgba(152,183,255,.12);border:1px solid rgba(152,183,255,.24)}
+.relay-guide-icon svg{width:19px;height:19px}
+.relay-guide-head h2{margin:0;font:800 1.15rem/1.1 var(--font-display);letter-spacing:-.02em}
+.relay-guide-head p{margin:4px 0 0;color:#8492a6;font-size:.76rem;line-height:1.5}
+.relay-guide-body{display:grid;gap:18px;padding:20px 28px 4px}
+.relay-guide-section h3{margin:0 0 9px;color:#cfdaea;font-size:.8rem;font-weight:750}
+.relay-guide-list{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.relay-guide-list li{position:relative;padding-left:22px;color:#8492a6;font-size:.74rem;line-height:1.5}
+.relay-guide-list li::before{content:"";position:absolute;left:4px;top:.45em;width:6px;height:6px;border-radius:50%;background:#98b7ff;box-shadow:0 0 0 3px rgba(152,183,255,.12)}
+.relay-guide-files{display:grid;gap:10px;margin:0;padding:0}
+.relay-guide-files>div{padding:12px 14px;border:1px solid #26313f;border-radius:10px;background:#0e141c}
+.relay-guide-files dt{margin-bottom:3px;color:#e3ebf6;font-size:.76rem;font-weight:750}
+.relay-guide-files dd{margin:0;color:#8492a6;font-size:.72rem;line-height:1.55}
+.relay-guide-files b{color:#c3d2e6;font-weight:650}
+.relay-guide-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding:18px 28px 24px}
+.relay-guide-actions .btn{height:34px;padding:0 13px;font-size:.72rem}
+@media(max-width:560px){.relay-guide-head{padding:20px 18px 15px}.relay-guide-body{padding:16px 18px 2px}.relay-guide-actions{padding:16px 18px 20px}}
+@media(max-width:720px){.relay-app-grid{grid-template-columns:1fr}.relay-app-actions{flex-direction:row;flex-wrap:wrap}.relay-app-actions .btn{flex:1 1 120px}}
+@media(max-width:540px){.relay-actions{width:100%}}
