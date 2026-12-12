@@ -18,6 +18,14 @@ export const RELAY_APP_INSTALLER_URL = RELAY_WINDOWS_URL;
 export const RELAY_APP_PORTABLE_URL = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest/Veyra.exe";
 export const RELAY_APP_MANIFEST_URL = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest/latest.json";
 
+// The same app on the other two platforms. Each platform publishes under its own
+// tag with one file name, so a link is "the newest Mac build" the way the
+// Windows one is, and the app can ask for the file it is — a Mac must not be
+// handed an .exe, and a phone gets the APK rather than a package it cannot run.
+export const RELAY_APP_MAC_ARM_URL = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-macos-latest/Veyra-arm64.dmg";
+export const RELAY_APP_MAC_INTEL_URL = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-macos-latest/Veyra-x64.dmg";
+export const RELAY_APP_ANDROID_URL = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-android-latest/Veyra-Android.apk";
+
 const CREDENTIAL = /^[A-Za-z0-9_-]{8,80}$/;
 const MASK = "•";
 
