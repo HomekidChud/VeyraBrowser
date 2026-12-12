@@ -1487,9 +1487,27 @@ body{letter-spacing:-.006em}
 .relay-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .relay-actions .btn{height:30px;padding:0 9px;font-size:.66rem}
 .relay-note{margin:8px 0 0}
+/* The guide dialogs (relay app, VPN node) are plain <dialog> elements, so
+   without this they render as a white browser-default box on the dark UI. */
+dialog.vpn-node-guide{padding:0;max-width:min(640px,calc(100vw - 24px));border:1px solid var(--line);border-radius:16px;background:#14171e;color:var(--text,#e8eaf0);box-shadow:0 28px 70px rgba(0,0,0,.55);overflow:auto}
+dialog.vpn-node-guide::backdrop{background:rgba(6,9,14,.68)}
+dialog.vpn-node-guide:focus-visible{outline:none}
 .relay-app{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bg2,#0b0f16)}
 .relay-app-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}
 .relay-app-head b{font-size:.82rem}
 .relay-app-tag{padding:1px 6px;border:1px solid var(--line);border-radius:999px;font-size:.58rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#8b98ab)}
 .relay-app p{margin:0}
-@media(max-width:540px){.relay-actions{width:100%}}
+/* One row per platform, so the three downloads read as one list rather than as
+   a Windows card with two afterthoughts hanging off it. */
+.relay-app-gets{list-style:none;margin:12px 0 0;padding:0}
+.relay-app-gets li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
+.relay-app-gets li:first-child{border-top:0;padding-top:2px}
+.relay-app-os{flex:0 0 66px;font-size:.6rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#8b98ab)}
+.relay-app-gets .btn{height:28px;padding:0 9px;font-size:.66rem}
+/* Three machines, three caveats. As blocks they read as a list; a run of <br>s
+   inside one paragraph reads as one long sentence. */
+.relay-app .relay-note{margin-top:10px;line-height:1.55}
+.relay-note span{display:block}
+.relay-note span + span{margin-top:5px}
+@media(max-width:540px){.relay-actions{width:100%}
+  .relay-app-os{flex-basis:100%}}

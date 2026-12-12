@@ -4,7 +4,7 @@ import { changeStudioAppearance, studioMarkup, wireStudio } from "./studio.js?v=
 import { performanceMarkup } from "./velocity.js?v=2";
 import { STREAM_PRESETS, streamPreset, measureVeyraConnection } from "./remote-frames.js?v=1";
 import { settingsPins, settingSearchTerms, settingTextMatches } from "./settings-model.js?v=1";
-import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL, RELAY_WINDOWS_URL, RELAY_APP_PORTABLE_URL } from "./relay-command.js?v=5";
+import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL, RELAY_WINDOWS_URL, RELAY_APP_PORTABLE_URL, RELAY_APP_MAC_ARM_URL, RELAY_APP_MAC_INTEL_URL, RELAY_APP_ANDROID_URL } from "./relay-command.js?v=6";
 import { BINDING_KEY_GROUPS, assignableBinding, buildShortcutBinding, shortcutClashes, storeShortcutKeys } from "./shortcuts-model.js?v=2";
 import { GUIDES } from "./settings-guides.js?v=2";
 import { SEARCH_PRIVACY, searchPrivacy } from "./search-privacy.js?v=1";
@@ -905,21 +905,37 @@ async function relayCredentials({ fresh = false } = {}) {
   }
 }
 
-// The relay has two shapes: the one-line command above, and a program for
-// Windows that keeps itself running, updates itself, and shows what it is
-// doing. Both point at the same build, so the card offers both on every branch
-// rather than only after a command exists.
+// The relay has two shapes: the one-line command above, and an app you install
+// once that keeps itself running, updates itself, and shows what it is doing.
+// The app exists for three platforms and each publishes under its own tag, so
+// one list of links covers all of them instead of a card that says Windows and
+// leaves a Mac or a phone guessing. Every link is the newest build of the
+// platform it names: a Mac is not handed an installer it cannot run.
 function relayAppCard() {
   return `
     <div class="relay-app">
-      <div class="relay-app-head"><b>Veyra Relay for Windows</b><span class="relay-app-tag">App</span></div>
-      <p class="muted small">The same relay as a program you install once: it sits in the tray, starts with Windows, keeps working when a session ends, and updates itself. No Node, no terminal.</p>
+      <div class="relay-app-head"><b>Veyra Relay</b><span class="relay-app-tag">App</span></div>
+      <p class="muted small">The same relay as a program you install once: it sits in the tray, starts when you sign in, keeps working when a session ends, and updates itself. No Node, no terminal.</p>
+      <ul class="relay-app-gets">
+        <li>
+          <span class="relay-app-os">Windows</span>
+          <a class="btn primary sm" href="${esc(RELAY_WINDOWS_URL)}" target="_blank" rel="noopener" download>Installer</a>
+          <a class="btn ghost sm" href="${esc(RELAY_APP_PORTABLE_URL)}" target="_blank" rel="noopener" download>Portable .exe</a>
+        </li>
+        <li>
+          <span class="relay-app-os">macOS</span>
+          <a class="btn primary sm" href="${esc(RELAY_APP_MAC_ARM_URL)}" target="_blank" rel="noopener" download>Apple silicon</a>
+          <a class="btn ghost sm" href="${esc(RELAY_APP_MAC_INTEL_URL)}" target="_blank" rel="noopener" download>Intel</a>
+        </li>
+        <li>
+          <span class="relay-app-os">Android</span>
+          <a class="btn primary sm" href="${esc(RELAY_APP_ANDROID_URL)}" target="_blank" rel="noopener" download>APK</a>
+        </li>
+      </ul>
       <div class="relay-actions">
-        <a class="btn primary sm" href="${esc(RELAY_WINDOWS_URL)}" target="_blank" rel="noopener" download>Download installer</a>
-        <a class="btn ghost sm" href="${esc(RELAY_APP_PORTABLE_URL)}" target="_blank" rel="noopener" download>Portable .exe</a>
         <button class="btn ghost sm" data-act="relayAppNotes">What it does</button>
       </div>
-      <p class="muted small relay-note">Windows 10 and 11, 64-bit. The installer is unsigned, so Windows SmartScreen may ask you to keep it: More info, then Run anyway.</p>
+      <p class="muted small relay-note"><span>Windows 10 and 11, 64-bit: the installer is unsigned, so SmartScreen may ask to keep it — More info, then Run anyway.</span><span>macOS 11 or newer on Apple silicon or Intel: the disk image is not notarised, so right-click Veyra, then Open, the first time.</span><span>Android 7.0 or newer: open the APK, allow this one unknown source, then pair it with the code in this card.</span></p>
     </div>`;
 }
 
@@ -970,26 +986,30 @@ function showRelayAppGuide() {
   modal.innerHTML = `
     <form method="dialog" style="max-width:640px;padding:0">
       <div style="padding:28px 32px">
-        <h2 style="margin:0 0 4px;font-size:20px">Veyra Relay for Windows</h2>
-        <p class="muted" style="margin:0 0 20px;font-size:14px">The relay as a program instead of a command you keep running.</p>
+        <h2 style="margin:0 0 4px;font-size:20px">Veyra Relay</h2>
+        <p class="muted" style="margin:0 0 20px;font-size:14px">The relay as a program instead of a command you keep running — for Windows, macOS and Android.</p>
         <div style="background:#1a1d24;border:1px solid #2a2e36;border-radius:12px;padding:20px;margin-bottom:16px">
           <h3 style="font-size:15px;margin:0 0 12px">What it does</h3>
           <ul style="margin:0;padding-left:20px;line-height:1.8;font-size:13px;color:#aab5c4">
-            <li>Pairs once with this account, then starts with Windows and waits in the tray.</li>
+            <li>Pairs once with this account, then starts when you sign in and waits in the tray — or, on a phone, as a notification you can see is running.</li>
             <li>Keeps running after the browsing session that paired it ends, so pages stay on your connection.</li>
             <li>Shows a status window: the tunnel, the computers on this relay code, and what each one is doing.</li>
             <li>Checks for updates itself, downloads the new build, and restarts into it when you press Restart and install.</li>
-            <li>Relay VPN and downloads: files fetched through your relay land on your computer, not in the browser.</li>
+            <li>Relay VPN and downloads: files fetched through your relay land on your computer or phone, not in the browser.</li>
           </ul>
         </div>
         <div style="background:#1a1d24;border:1px solid #2a2e36;border-radius:12px;padding:20px;margin-bottom:16px">
           <h3 style="font-size:15px;margin:0 0 8px">Which file</h3>
-          <p style="margin:0;font-size:13px;color:#aab5c4;line-height:1.6"><b>Download installer</b> installs it for this user, adds it to Startup, and can be uninstalled from Windows settings. <b>Portable .exe</b> is the same program as one file, for a USB stick or a machine you do not want to install to.</p>
+          <p style="margin:0;font-size:13px;color:#aab5c4;line-height:1.6"><b>Windows, Installer</b> installs it for this user, adds it to Startup, and can be uninstalled from Windows settings. <b>Portable .exe</b> is the same program as one file, for a USB stick or a machine you do not want to install to.</p>
+          <p style="margin:10px 0 0;font-size:13px;color:#aab5c4;line-height:1.6"><b>macOS, Apple silicon or Intel</b> is a disk image: open it, drag Veyra into Applications, then right-click and Open the first time because the build is not notarised.</p>
+          <p style="margin:10px 0 0;font-size:13px;color:#aab5c4;line-height:1.6"><b>Android, APK</b> installs the relay itself on the phone. It downloads to the phone, opens what it saved, and holds a session with no time limit while the phone is carrying it.</p>
         </div>
         <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
-          <button type="button" class="btn ghost" id="relayAppClose">Close</button>
+          <a class="btn ghost" href="${esc(RELAY_APP_ANDROID_URL)}" target="_blank" rel="noopener" download>Android APK</a>
+          <a class="btn ghost" href="${esc(RELAY_APP_MAC_ARM_URL)}" target="_blank" rel="noopener" download>macOS</a>
           <a class="btn ghost" href="${esc(RELAY_APP_PORTABLE_URL)}" target="_blank" rel="noopener" download>Portable .exe</a>
-          <a class="btn" href="${esc(RELAY_WINDOWS_URL)}" target="_blank" rel="noopener" download>Download installer</a>
+          <a class="btn" href="${esc(RELAY_WINDOWS_URL)}" target="_blank" rel="noopener" download>Windows installer</a>
+          <button type="button" class="btn ghost" id="relayAppClose">Close</button>
         </div>
       </div>
     </form>`;

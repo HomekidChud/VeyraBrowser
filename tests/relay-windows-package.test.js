@@ -24,14 +24,22 @@ const appIndex = readFileSync(new URL("../web/index.html", import.meta.url), "ut
 // come from different builds. The Python launcher ZIP stays as a fallback for a
 // machine that cannot run the app.
 const RELAY_APP_RELEASE = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest";
+const RELAY_MAC_RELEASE = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-macos-latest";
+const RELAY_ANDROID_RELEASE = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-android-latest";
 for (const [name, page] of [["root", rootDownload], ["web", webDownload]]) {
   assert.match(page, /id="veyra-relay"/, `${name} download page has the Windows relay card`);
   assert.ok(page.includes(`href="${RELAY_APP_RELEASE}/Veyra-Setup.exe"`), `${name} page downloads the installer`);
   assert.ok(page.includes(`href="${RELAY_APP_RELEASE}/Veyra.exe"`), `${name} page offers the portable build`);
   assert.ok(page.includes(RELAY_APP_RELEASE + "/latest.json"), `${name} page links the version it will update to`);
   assert.match(page, /href="\.\/VeyraRelay-Windows\.zip"/, `${name} page still offers the ZIP launcher`);
-  assert.match(page, /Download for Windows/, `${name} page labels the Windows download`);
+  assert.match(page, />Installer /, `${name} page labels the Windows download`);
   assert.match(page, /Updates itself/, `${name} page says the app updates itself`);
+  // The relay is not a Windows program: a Mac and a phone get the build for the
+  // machine they are, under the tag that platform publishes to.
+  assert.ok(page.includes(`${RELAY_MAC_RELEASE}/Veyra-arm64.dmg`), `${name} page has the Apple silicon build`);
+  assert.ok(page.includes(`${RELAY_MAC_RELEASE}/Veyra-x64.dmg`), `${name} page has the Intel build`);
+  assert.ok(page.includes(`${RELAY_ANDROID_RELEASE}/Veyra-Android.apk`), `${name} page has the phone app`);
+  assert.match(page, /Windows, macOS and Android/, `${name} page says which machines it is for`);
 }
 
 for (const location of ["../downloads/VeyraRelay-Windows.zip", "../web/downloads/VeyraRelay-Windows.zip"]) {
@@ -129,9 +137,18 @@ assert.match(settings, /relayAppCard\(\)\}/, "and shows it whether or not a rela
 assert.match(settings, /relayAppCard\(\)\}`;/, "and shows it under the command when one is paired");
 assert.match(settings, /data-act="relayAppNotes"/, "the card explains what the app adds");
 assert.match(settings, /function showRelayAppGuide\(/, "and that explanation exists");
-assert.match(settings, /Download installer/, "the relay card offers the installer");
+assert.match(settings, /Installer<\/a>/, "the relay card offers the Windows installer");
 assert.match(settings, /Portable \.exe/, "the relay card offers the portable build");
 assert.match(settings, /RELAY_APP_PORTABLE_URL/, "from the shared download constants");
+// The same card, on the other two platforms. Each is a link to that platform's
+// own release tag and its own file name, so a Mac is never handed an .exe.
+assert.match(relayCommand, /export const RELAY_APP_MAC_ARM_URL = "https:\/\/github\.com\/HomekidChud\/VeyraServer\/releases\/download\/relay-app-macos-latest\/Veyra-arm64\.dmg"/);
+assert.match(relayCommand, /export const RELAY_APP_MAC_INTEL_URL = ".*relay-app-macos-latest\/Veyra-x64\.dmg"/);
+assert.match(relayCommand, /export const RELAY_APP_ANDROID_URL = ".*relay-app-android-latest\/Veyra-Android\.apk"/);
+assert.match(settings, /relayAppCard\(\)[\s\S]*RELAY_APP_MAC_ARM_URL[\s\S]*RELAY_APP_MAC_INTEL_URL[\s\S]*RELAY_APP_ANDROID_URL/,
+  "the card links every platform the app is built for");
+assert.match(settings, /macOS 11 or newer[^<]*not notarised/, "and says what a first launch on a Mac asks");
+assert.match(settings, /Android 7\.0 or newer/, "and what installing the APK asks");
 assert.match(settings, /data-act="copyRelayShareLink"/, "the relay card can copy the share link");
 assert.match(settings, /\/relay#code=/, "the share link uses the relay pairing route");
 // A cached relay code can be dead on the server while the session still holds

@@ -64,6 +64,14 @@
     .relay h2 { margin: 0 0 8px; }
     .relay p { margin: 0; color: var(--muted); line-height: 1.55; }
     .relay-cta .download { margin-top: 0; }
+    .relay-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+    .relay-pick:first-child { border-top: 0; padding-top: 0; }
+    .relay-pick b { display: block; font-size: .95rem; letter-spacing: -.01em; }
+    .relay-pick small { display: block; margin-top: 2px; color: var(--muted); font-size: .78rem; }
+    .relay-pick-links { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+    .relay-pick-links .download { width: auto; min-height: 40px; margin: 0; padding: 0 14px; border-radius: 11px; font-size: .84rem; font-weight: 700; }
+    .text-link { font-size: .8rem; color: #bdc8dd; text-decoration: underline; text-underline-offset: 3px; }
+    @media (max-width: 720px) { .relay-pick { grid-template-columns: 1fr; } .relay-pick-links { justify-content: flex-start; } }
     @media (max-width: 720px) { .shell { width: min(100% - 28px, 1100px); } .hero { padding-top: 43px; } .grid { grid-template-columns: 1fr; } .card { min-height: 0; padding: 25px; } .relay { grid-template-columns: 1fr; padding: 25px; } }
   </style>
 </head>
@@ -98,14 +106,33 @@
 
     <section class="relay" id="veyra-relay" aria-labelledby="relay-title">
       <div class="relay-copy">
-        <p class="eyebrow">Windows</p>
-        <h2 id="relay-title">Veyra Relay for Windows</h2>
-        <p>Run Veyra Relay on your PC so pages load from your own connection. Pair it once with the code from Settings → Veyra VPN → Veyra Relay, and it starts with Windows, waits in the tray, keeps running when the session ends, and updates itself. Nothing else to install — the app carries its own browser for the pages that need one.</p>
-        <p class="meta" style="margin-top:14px"><a href="https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest/Veyra.exe" download>Portable .exe</a> · <a href="https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest/latest.json">version info</a> · <a href="./VeyraRelay-Windows.zip" download>older Python launcher (ZIP)</a></p>
+        <p class="eyebrow">Windows, macOS and Android</p>
+        <h2 id="relay-title">Veyra Relay</h2>
+        <p>Run Veyra Relay on the machine whose connection pages should come from. Pair it once with the code from Settings → Veyra VPN → Veyra Relay, and it waits in the tray, starts when you sign in, keeps running when the session ends, and updates itself. Nothing else to install — the desktop app carries its own browser for the pages that need one, and the phone app opens what it saves with whatever app on the phone handles it.</p>
+        <p class="meta" style="margin-top:14px"><a href="https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest/latest.json">version info</a> · <a href="./VeyraRelay-Windows.zip" download>older Python launcher (ZIP)</a></p>
       </div>
       <div class="relay-cta">
-        <a class="download" href="https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest/Veyra-Setup.exe" download="Veyra-Setup.exe">Download for Windows <span aria-hidden="true">↓</span></a>
-        <div class="meta"><span class="tag">Windows 10/11, 64-bit</span><span class="tag">Updates itself</span><span class="tag">Starts at sign-in</span></div>
+        <div class="relay-pick">
+          <div><b>Windows</b><small>10 and 11, 64-bit</small></div>
+          <div class="relay-pick-links">
+            <a class="download" href="https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest/Veyra-Setup.exe" download="Veyra-Setup.exe">Installer <span aria-hidden="true">↓</span></a>
+            <a class="text-link" href="https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-latest/Veyra.exe" download="Veyra.exe">Portable .exe</a>
+          </div>
+        </div>
+        <div class="relay-pick">
+          <div><b>macOS</b><small>Apple silicon or Intel</small></div>
+          <div class="relay-pick-links">
+            <a class="download" href="https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-macos-latest/Veyra-arm64.dmg" download="Veyra-arm64.dmg">Apple silicon <span aria-hidden="true">↓</span></a>
+            <a class="text-link" href="https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-macos-latest/Veyra-x64.dmg" download="Veyra-x64.dmg">Intel</a>
+          </div>
+        </div>
+        <div class="relay-pick">
+          <div><b>Android</b><small>7.0 or newer</small></div>
+          <div class="relay-pick-links">
+            <a class="download" href="https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-android-latest/Veyra-Android.apk" download="Veyra-Android.apk">APK <span aria-hidden="true">↓</span></a>
+          </div>
+        </div>
+        <div class="meta" style="margin-top:12px"><span class="tag">Updates itself</span><span class="tag">Starts at sign-in</span><span class="tag">No Node, no terminal</span></div>
       </div>
     </section>
 
