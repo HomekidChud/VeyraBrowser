@@ -5154,53 +5154,102 @@ function relayOverviewMarkup(view, creds, error) {
   }
   const connected = !!view.connected;
   const counters = view.counters || {};
-  const stats = [
-    ["Relay", connected ? "Connected" : "Offline", connected ? "ok" : "err"],
-    ["Engine", view.mode === "required" ? "Relay required" : view.mode === "fallback" ? "Relay on demand" : view.only ? "Relay only" : "Relay first", view.only ? "ok" : ""],
-    ["Last seen", view.lastSeenMs == null ? "never" : `${Math.round(view.lastSeenMs / 1000)}s ago`, view.lastSeenMs != null && view.lastSeenMs < 45000 ? "ok" : "warn"],
-    ["Uptime", view.upMs ? fmtClock(view.upMs) : "—", ""],
-    ["Queue", String(view.queued || 0), view.queued > 40 ? "warn" : "ok"],
-    ["In flight", String(view.inflight || 0), ""],
-    ["Waiting", String(view.waiting || 0), ""],
-    ["Streams", String(view.streams || 0), ""],
-    ["Sessions", String((view.sessions || []).length), ""],
-    ["Cached", String(view.cachedResponses || 0), ""],
-    ["Requests", String((counters.tunnel || 0) + (counters.poll || 0)), ""],
-    ["Blocked", String(counters.blocked || 0), counters.blocked ? "warn" : "ok"],
-    ["Tunnel", view.tunnel ? "Open" : "Long poll", view.tunnel ? "ok" : "warn"]
-  ];
+  const modeLabel = view.mode === "required" ? "Relay required" : view.mode === "fallback" ? "Relay on demand" : view.only ? "Relay only" : "Relay first";
+  const lastSeen = view.lastSeenMs == null ? "never" : `${Math.round(view.lastSeenMs / 1000)}s ago`;
+  const lastSeenTone = view.lastSeenMs != null && view.lastSeenMs < 45000 ? "ok" : "warn";
+  const queued = view.queued || 0;
+  const inflight = view.inflight || 0;
+  const waiting = view.waiting || 0;
+  const blocked = counters.blocked || 0;
+  const totalRequests = (counters.tunnel || 0) + (counters.poll || 0);
+  const queuePeak = Math.max(10, queued, inflight, waiting);
+  const meter = (label, value, max, tone) => `
+    <div class="rl-meter">
+      <div class="rl-meter-top"><span>${esc(label)}</span><b class="${tone ? `tone-${tone}` : ""}">${value}</b></div>
+      <div class="rl-track"><i class="${tone ? `tone-${tone}` : ""}" style="width:${Math.round(Math.min(100, (value / max) * 100))}%"></i></div>
+    </div>`;
   const recent = view.recent || [];
   const rows = recent.length ? recent.map(entry => `<tr>
-      <td class="muted">${new Date(entry.at).toLocaleTimeString()}</td>
-      <td><span class="pill ${relayStatusClass(entry)}">${entry.error ? "error" : entry.status || "—"}</span></td>
-      <td class="rt-host">${esc(entry.host || "—")}<small>${esc(entry.path || "")}</small></td>
-      <td>${esc(entry.method || "GET")}</td>
+      <td class="rl-time">${new Date(entry.at).toLocaleTimeString()}</td>
+      <td><span class="rl-status ${relayStatusClass(entry)}"><i></i>${entry.error ? "error" : entry.status || "—"}</span></td>
+      <td class="rl-request"><b>${esc(entry.host || "—")}</b><small>${esc(entry.path || "")}</small></td>
+      <td><span class="rl-method">${esc(entry.method || "GET")}</span></td>
       <td>${entry.bytes ? fmtBytes(entry.bytes) : "—"}</td>
       <td>${entry.ms ? `${entry.ms} ms` : "—"}</td>
-      <td>${esc(entry.via || "")}</td>
-    </tr>`).join("") : `<tr><td colspan="7" class="muted">No requests yet. Open a page and it will appear here.</td></tr>`;
-  const hosts = (counters.byHost || []).length
-    ? `<div class="relay-hosts">${counters.byHost.map(h => `<span class="pill">${esc(h.host)} · ${h.count}</span>`).join("")}</div>`
-    : `<p class="muted small">No hosts fetched yet.</p>`;
+      <td class="rl-via">${esc(entry.via || "")}</td>
+    </tr>`).join("") : `<tr><td colspan="7" class="rl-empty">No requests yet. Open a page and it will appear here.</td></tr>`;
+  const hostList = counters.byHost || [];
+  const hostPeak = Math.max(1, ...hostList.map(h => Number(h.count) || 0));
+  const hosts = hostList.length
+    ? `<ul class="rl-hostlist">${hostList.map(h => `<li>
+        <span class="rl-host-name">${esc(h.host)}</span><span class="rl-host-count">${h.count}</span>
+        <span class="rl-host-bar"><i style="width:${Math.round(((Number(h.count) || 0) / hostPeak) * 100)}%"></i></span>
+      </li>`).join("")}</ul>`
+    : `<p class="rl-muted">No hosts fetched yet.</p>`;
   const masked = String(creds.code || "").slice(0, 4) + "…" + String(creds.code || "").slice(-2);
   return `
-    <div class="relay-hero">
-      <div class="relay-orb ${connected ? "on" : ""}"><svg><use href="#i-bolt"/></svg></div>
-      <div>
+    <header class="rl-hero ${connected ? "is-on" : "is-off"}">
+      <div class="rl-orb ${connected ? "on" : ""}"><svg><use href="#i-bolt"/></svg></div>
+      <div class="rl-hero-copy">
+        <span class="rl-eyebrow">${connected ? `<i class="rl-live"></i>Live · relay on your computer` : "Relay offline"}</span>
         <h2>${connected ? "Your relay is carrying this browser" : "Your relay is not connected"}</h2>
-        <p class="muted">${connected
+        <p>${connected
           ? `Every request in this session leaves from your own computer. Relay ${esc(masked)}${view.permanent ? " · permanent identity" : " · session pairing"}${view.plan ? ` · ${esc(view.plan)} plan` : ""}.`
           : `The relay program is not running on your computer right now, so nothing is leaving it. Your pairing with code ${esc(masked)} was kept${view.permanent ? " and has no session limit" : ""}: start the relay again with the same command and this page fills in on its own.`}</p>
       </div>
-      <span class="spacer"></span>
-      <button class="btn ghost" id="relayOverviewRefresh">Refresh</button>
+      <div class="rl-hero-end">
+        <span class="rl-state ${connected ? "ok" : "err"}"><i></i>${connected ? "Connected" : "Offline"}</span>
+        <button class="btn ghost rl-refresh" id="relayOverviewRefresh">Refresh</button>
+      </div>
+    </header>
+
+    <div class="rl-grid">
+      <section class="rl-panel">
+        <header class="rl-panel-head"><div><h3>Connection</h3><p>How this session reaches the relay.</p></div></header>
+        <dl class="rl-facts">
+          <div><dt>Engine</dt><dd class="${view.only ? "tone-ok" : ""}">${esc(modeLabel)}</dd></div>
+          <div><dt>Last seen</dt><dd class="tone-${lastSeenTone}">${esc(lastSeen)}</dd></div>
+          <div><dt>Uptime</dt><dd>${view.upMs ? fmtClock(view.upMs) : "—"}</dd></div>
+          <div><dt>Transport</dt><dd class="tone-${view.tunnel ? "ok" : "warn"}">${view.tunnel ? "Tunnel open" : "Long poll"}</dd></div>
+        </dl>
+      </section>
+
+      <section class="rl-panel">
+        <header class="rl-panel-head"><div><h3>Queue</h3><p>Work waiting on your computer.</p></div></header>
+        <div class="rl-meters">
+          ${meter("Queued", queued, queuePeak, queued > 40 ? "warn" : "")}
+          ${meter("In flight", inflight, queuePeak, "")}
+          ${meter("Waiting", waiting, queuePeak, "")}
+        </div>
+        <p class="rl-panel-foot">${view.streams || 0} live ${(view.streams || 0) === 1 ? "stream" : "streams"}</p>
+      </section>
+
+      <section class="rl-panel">
+        <header class="rl-panel-head"><div><h3>Traffic</h3><p>Totals since this relay started.</p></div></header>
+        <div class="rl-tiles">
+          <div class="rl-tile"><span>Requests</span><b>${totalRequests}</b></div>
+          <div class="rl-tile"><span>Blocked</span><b class="${blocked ? "tone-warn" : "tone-ok"}">${blocked}</b></div>
+          <div class="rl-tile"><span>Cached</span><b>${view.cachedResponses || 0}</b></div>
+          <div class="rl-tile"><span>Sessions</span><b>${(view.sessions || []).length}</b></div>
+        </div>
+      </section>
     </div>
-    <div class="relay-stats">${stats.map(([label, value, tone]) => `<div class="relay-stat"><span>${esc(label)}</span><b class="${tone ? `tone-${tone}` : ""}">${esc(value)}</b></div>`).join("")}</div>
-    <div class="s-section"><h2>Recently fetched</h2><p class="muted">Newest first. Only the host, path, status, size and time are kept — never a cookie, header or body.</p>
-      <div class="relay-table-wrap"><table class="relay-table"><thead><tr><th>Time</th><th>Status</th><th>Request</th><th>Method</th><th>Size</th><th>Time</th><th>Via</th></tr></thead><tbody>${rows}</tbody></table></div>
-    </div>
-    <div class="s-section"><h2>Hosts</h2>${hosts}</div>
-    <p class="muted small">${view.server ? `Server ${esc(view.server.version || "")}${view.server.revision ? ` · ${esc(String(view.server.revision).slice(0, 7))}` : ""}. ` : ""}This page updates itself every few seconds while it is open. The relay secret stays in this browser scope and is never printed here.</p>`;
+
+    <section class="rl-panel rl-panel-table">
+      <header class="rl-panel-head">
+        <div><h3>Recently fetched</h3><p>Newest first. Only the host, path, status, size and time are kept — never a cookie, header or body.</p></div>
+        <span class="rl-count">${recent.length} ${recent.length === 1 ? "request" : "requests"}</span>
+      </header>
+      <div class="rl-table-wrap"><table class="rl-table"><thead><tr><th>Time</th><th>Status</th><th>Request</th><th>Method</th><th>Size</th><th>Duration</th><th>Via</th></tr></thead><tbody>${rows}</tbody></table></div>
+    </section>
+
+    <section class="rl-panel rl-panel-hosts">
+      <header class="rl-panel-head"><div><h3>Hosts</h3><p>Where this session has fetched from most.</p></div></header>
+      ${hosts}
+    </section>
+
+    <p class="rl-foot">${view.server ? `Server ${esc(view.server.version || "")}${view.server.revision ? ` · ${esc(String(view.server.revision).slice(0, 7))}` : ""}. ` : ""}This page updates itself every few seconds while it is open. The relay secret stays in this browser scope and is never printed here.</p>
+  `;
 }
 
 async function renderRelayOverview(tab) {
