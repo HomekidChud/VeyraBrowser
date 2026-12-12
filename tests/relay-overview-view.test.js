@@ -32,6 +32,7 @@ for (const [name, html] of [["web/index.html", shell], ["web/browse/index.html",
 assert.match(app, /\/api\/relay\/overview\?code=/, "the overview asks the server for live relay state");
 assert.match(app, /headers: \{ "x-veyra-relay-secret": creds\.secret \}/, "the secret travels in a header, never in the URL");
 assert.match(app, /if \(activeTab\(\) === tab && tab\.view === "relay-overview"\) paint\(\); else stopRelayOverviewPolling\(\)/, "polling stops when the view is left");
+assert.match(app, /if \(!box\.querySelector\("\.rl-grid"\)\) box\.innerHTML = relayOverviewMarkup/, "a dropped refresh keeps a dashboard that is already on screen");
 assert.match(app, /if \(t\.view !== "relay-overview"\) stopRelayOverviewPolling\(\);/, "changing tab stops the timer");
 assert.doesNotMatch(app, /relayOverviewMarkup[\s\S]{0,4000}creds\.secret/, "the secret is never rendered into the page");
 
