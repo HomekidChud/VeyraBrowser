@@ -930,7 +930,7 @@ Allow?`))return!1;let g=l[e.id]||{permissions:[],origins:[]};return l[e.id]={per
     ${fe("Status",G.state.vpn?.connected?`Connected to ${G.state.vpn.profile?.name||"an exit"}`:"Not connected",'<button class="btn" data-act="openVpn">Open VPN</button>')}
     ${fe("Connect automatically",v.vpnAutoProfile?`New sessions use ${v.vpnAutoProfile}.`:"Off. Choose an exit in the VPN page.",v.vpnAutoProfile?'<button class="btn" data-act="vpnAutoOff">Turn off</button>':"")}
     <div class="s-row" style="display:block">
-      <div class="s-label"><b>Veyra Relay</b><span>Fetch sites that refuse Veyra from your own connection. One command, nothing to install \u2014 Node 18+ is the only requirement. On Android, run it in Termux: the command installs Node and the relay keeps itself awake.</span></div>
+      <div class="s-label"><b>Veyra Relay</b><span>Fetch sites that refuse Veyra from your own connection. Install the relay app for your computer or phone below, or run the one-line command on a machine that already has Node 18+.</span></div>
       <div class="relay-card" id="relayCard"><span class="muted small">Loading\u2026</span></div>
     </div>
     <div class="s-row" style="display:block">
@@ -1016,28 +1016,40 @@ Endpoint = host:port`}]});if(!r||!r.config)return;try{await A("/api/vpn/custom",
     </div>
   `).join("")}async function Yg(e){try{let t=await A(`/api/relay/status?code=${encodeURIComponent(e.code)}`,{headers:{"x-veyra-relay-secret":e.secret},timeoutMs:7e3,noFailover:!0});return{code:e.code,secret:e.secret,connected:t?.connected===!0,permanent:t?.permanent===!0||e.permanent===!0,expiresAt:t?.expiresAt||null}}catch(t){return t?.status===401||t?.status===410?(G.forgetStoredRelayCreds?.(),null):{code:e.code,secret:e.secret,connected:!1,permanent:e.permanent===!0,expiresAt:null}}}async function Ai({fresh:e=!1}={}){let t=G.state.session;if(!t?.id){let r=G.storedRelayCreds?.();return r?Yg(r):null}let n=t.relayCode&&t.relaySecret?{code:String(t.relayCode),secret:String(t.relaySecret),connected:t.relayConnected===!0,permanent:t.relayPermanent===!0,expiresAt:t.relayExpiresAt||null}:null;if(n&&!e)return G.rememberRelayCreds?.(t),n;try{let r=await A(`/api/session/${t.id}/relay`,{timeoutMs:8e3});return!r?.code||!r?.secret?n:(t.relayCode=String(r.code),t.relaySecret=String(r.secret),t.relayConnected=r.connected===!0,t.relayPermanent=r.permanent===!0,t.relayExpiresAt=r.expiresAt||null,G.rememberRelayCreds?.(t),{code:t.relayCode,secret:t.relaySecret,connected:t.relayConnected,permanent:t.relayPermanent,expiresAt:t.relayExpiresAt})}catch(r){return e&&(r?.status===404||r?.status===410)?null:n}}function wu(){return`
     <div class="relay-app">
-      <div class="relay-app-head"><b>Veyra Relay</b><span class="relay-app-tag">App</span></div>
-      <p class="muted small">The same relay as a program you install once: it sits in the tray, starts when you sign in, keeps working when a session ends, and updates itself. No Node, no terminal.</p>
-      <ul class="relay-app-gets">
-        <li>
-          <span class="relay-app-os">Windows</span>
-          <a class="btn primary sm" href="${f(yo)}" target="_blank" rel="noopener" download>Installer</a>
-          <a class="btn ghost sm" href="${f(yi)}" target="_blank" rel="noopener" download>Portable .exe</a>
-        </li>
-        <li>
-          <span class="relay-app-os">macOS</span>
-          <a class="btn primary sm" href="${f(bi)}" target="_blank" rel="noopener" download>Apple silicon</a>
-          <a class="btn ghost sm" href="${f(au)}" target="_blank" rel="noopener" download>Intel</a>
-        </li>
-        <li>
-          <span class="relay-app-os">Android</span>
-          <a class="btn primary sm" href="${f(vi)}" target="_blank" rel="noopener" download>APK</a>
-        </li>
-      </ul>
-      <div class="relay-actions">
+      <div class="relay-app-head">
+        <span class="relay-app-icon"><svg aria-hidden="true"><use href="#i-download"/></svg></span>
+        <div class="relay-app-title"><b>Get the Veyra Relay app</b><span>The same relay as a program: it sits in the tray, starts when you sign in, and keeps working after a session ends \u2014 no Node, no terminal.</span></div>
+        <span class="relay-app-tag">Install once</span>
+      </div>
+      <div class="relay-app-grid">
+        <div class="relay-app-plat">
+          <div class="relay-app-plat-head"><b>Windows</b><span>Windows 10 and 11 \xB7 64-bit</span></div>
+          <p class="relay-app-hint">Unsigned installer: if SmartScreen appears, choose More info, then Run anyway.</p>
+          <div class="relay-app-actions">
+            <a class="btn primary sm" href="${f(yo)}" target="_blank" rel="noopener" download>Installer</a>
+            <a class="btn ghost sm" href="${f(yi)}" target="_blank" rel="noopener" download>Portable .exe</a>
+          </div>
+        </div>
+        <div class="relay-app-plat">
+          <div class="relay-app-plat-head"><b>macOS</b><span>Apple silicon or Intel</span></div>
+          <p class="relay-app-hint">macOS 11 or newer, not notarised: right-click Veyra, then Open the first time.</p>
+          <div class="relay-app-actions">
+            <a class="btn primary sm" href="${f(bi)}" target="_blank" rel="noopener" download>Apple silicon</a>
+            <a class="btn ghost sm" href="${f(au)}" target="_blank" rel="noopener" download>Intel</a>
+          </div>
+        </div>
+        <div class="relay-app-plat">
+          <div class="relay-app-plat-head"><b>Android</b><span>Android 7.0 or newer</span></div>
+          <p class="relay-app-hint">Open the APK, allow this one unknown source, then pair it with the code in this card.</p>
+          <div class="relay-app-actions">
+            <a class="btn primary sm" href="${f(vi)}" target="_blank" rel="noopener" download>Download APK</a>
+          </div>
+        </div>
+      </div>
+      <div class="relay-app-foot">
+        <span class="relay-app-foot-note">Every build pairs with the code above and updates itself.</span>
         <button class="btn ghost sm" data-act="relayAppNotes">What it does</button>
       </div>
-      <p class="muted small relay-note"><span>Windows 10 and 11, 64-bit: the installer is unsigned, so SmartScreen may ask to keep it \u2014 More info, then Run anyway.</span><span>macOS 11 or newer on Apple silicon or Intel: the disk image is not notarised, so right-click Veyra, then Open, the first time.</span><span>Android 7.0 or newer: open the APK, allow this one unknown source, then pair it with the code in this card.</span></p>
     </div>`}async function bo(){let e=u("relayCard");if(!e)return;let t=await Ai({fresh:!0}),n=G.storedRelayCreds?.()||null;if(!t){e.innerHTML=n?.paused?`<p class="muted small">Relay disconnected. It stays off across sessions and reloads until you connect it again \u2014 nothing switches back on by itself.</p>
          <div class="relay-actions"><button class="btn primary sm" data-act="reconnectRelay">Connect relay</button></div>`:`<p class="muted small">No relay is paired with this browser yet. Install the app below and pair it once, or start a session and copy the one-line command.</p>${wu()}`;return}let r=cs(t);if(!r){e.innerHTML='<p class="muted small">This session has no usable relay credentials. Reload the page, or sign in for a permanent relay.</p>';return}e.innerHTML=`
     <pre class="relay-command">${f(iu(r))}</pre>
@@ -1053,34 +1065,41 @@ Endpoint = host:port`}]});if(!r||!r.config)return;try{await A("/api/vpn/custom",
       ${t.permanent?'<button class="btn danger sm" data-act="revokeRelay">Turn off relay</button>':""}
     </div>
     <p class="muted small relay-note">${f(cu(t))} This relay stays connected across sessions and reloads, and only Disconnect relay ends it. Paste it in Terminal on the machine whose connection the site should see. On a phone, install Termux and use the Android command; it installs Node if needed and the relay holds its own wake lock. The secret is masked here and copied in full. ${f(lu(t))}</p>
-    ${wu()}`}function zg(){let e=document.createElement("dialog");e.className="vpn-node-guide",e.innerHTML=`
-    <form method="dialog" style="max-width:640px;padding:0">
-      <div style="padding:28px 32px">
-        <h2 style="margin:0 0 4px;font-size:20px">Veyra Relay</h2>
-        <p class="muted" style="margin:0 0 20px;font-size:14px">The relay as a program instead of a command you keep running \u2014 for Windows, macOS and Android.</p>
-        <div style="background:#1a1d24;border:1px solid #2a2e36;border-radius:12px;padding:20px;margin-bottom:16px">
-          <h3 style="font-size:15px;margin:0 0 12px">What it does</h3>
-          <ul style="margin:0;padding-left:20px;line-height:1.8;font-size:13px;color:#aab5c4">
+    ${wu()}`}function zg(){let e=document.createElement("dialog");e.className="vpn-node-guide relay-guide",e.innerHTML=`
+    <form method="dialog" class="relay-guide-form">
+      <div class="relay-guide-head">
+        <span class="relay-guide-icon"><svg aria-hidden="true"><use href="#i-download"/></svg></span>
+        <div>
+          <h2>Veyra Relay</h2>
+          <p>The relay as a program instead of a command you keep running \u2014 for Windows, macOS and Android.</p>
+        </div>
+      </div>
+      <div class="relay-guide-body">
+        <section class="relay-guide-section">
+          <h3>What it does</h3>
+          <ul class="relay-guide-list">
             <li>Pairs once with this account, then starts when you sign in and waits in the tray \u2014 or, on a phone, as a notification you can see is running.</li>
             <li>Keeps running after the browsing session that paired it ends, so pages stay on your connection.</li>
             <li>Shows a status window: the tunnel, the computers on this relay code, and what each one is doing.</li>
             <li>Checks for updates itself, downloads the new build, and restarts into it when you press Restart and install.</li>
             <li>Relay VPN and downloads: files fetched through your relay land on your computer or phone, not in the browser.</li>
           </ul>
-        </div>
-        <div style="background:#1a1d24;border:1px solid #2a2e36;border-radius:12px;padding:20px;margin-bottom:16px">
-          <h3 style="font-size:15px;margin:0 0 8px">Which file</h3>
-          <p style="margin:0;font-size:13px;color:#aab5c4;line-height:1.6"><b>Windows, Installer</b> installs it for this user, adds it to Startup, and can be uninstalled from Windows settings. <b>Portable .exe</b> is the same program as one file, for a USB stick or a machine you do not want to install to.</p>
-          <p style="margin:10px 0 0;font-size:13px;color:#aab5c4;line-height:1.6"><b>macOS, Apple silicon or Intel</b> is a disk image: open it, drag Veyra into Applications, then right-click and Open the first time because the build is not notarised.</p>
-          <p style="margin:10px 0 0;font-size:13px;color:#aab5c4;line-height:1.6"><b>Android, APK</b> installs the relay itself on the phone. It downloads to the phone, opens what it saved, and holds a session with no time limit while the phone is carrying it.</p>
-        </div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
-          <a class="btn ghost" href="${f(vi)}" target="_blank" rel="noopener" download>Android APK</a>
-          <a class="btn ghost" href="${f(bi)}" target="_blank" rel="noopener" download>macOS</a>
-          <a class="btn ghost" href="${f(yi)}" target="_blank" rel="noopener" download>Portable .exe</a>
-          <a class="btn" href="${f(yo)}" target="_blank" rel="noopener" download>Windows installer</a>
-          <button type="button" class="btn ghost" id="relayAppClose">Close</button>
-        </div>
+        </section>
+        <section class="relay-guide-section">
+          <h3>Which file</h3>
+          <dl class="relay-guide-files">
+            <div><dt>Windows</dt><dd><b>Installer</b> installs it for this user, adds it to Startup, and can be uninstalled from Windows settings. The <b>Portable</b> build is the same program as one file, for a USB stick or a machine you do not want to install to.</dd></div>
+            <div><dt>macOS</dt><dd><b>Apple silicon or Intel</b> is a disk image: open it, drag Veyra into Applications, then right-click and Open the first time because the build is not notarised.</dd></div>
+            <div><dt>Android</dt><dd><b>APK</b> installs the relay itself on the phone. It downloads to the phone, opens what it saved, and holds a session with no time limit while the phone is carrying it.</dd></div>
+          </dl>
+        </section>
+      </div>
+      <div class="relay-guide-actions">
+        <a class="btn ghost" href="${f(vi)}" target="_blank" rel="noopener" download>Android APK</a>
+        <a class="btn ghost" href="${f(bi)}" target="_blank" rel="noopener" download>macOS</a>
+        <a class="btn ghost" href="${f(yi)}" target="_blank" rel="noopener" download>Portable .exe</a>
+        <a class="btn" href="${f(yo)}" target="_blank" rel="noopener" download>Windows installer</a>
+        <button type="button" class="btn ghost" id="relayAppClose">Close</button>
       </div>
     </form>`,document.body.appendChild(e),e.querySelector("#relayAppClose")?.addEventListener("click",()=>{e.close(),e.remove()}),e.addEventListener("close",()=>e.remove()),e.showModal()}async function Kg(e){let t=String(e||"").trim().split(".");if(t.length!==3||t[0]!=="VNODE1")throw new Error("unrecognised format");let n=t[1],r=t[2].toLowerCase();if([...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(n)))].map(i=>i.toString(16).padStart(2,"0")).join("").slice(0,16)!==r)throw new Error("checksum failed");let a;try{let i=atob(n.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-n.length%4)%4));a=JSON.parse(new TextDecoder().decode(Uint8Array.from(i,c=>c.charCodeAt(0))))}catch{throw new Error("invalid payload")}if(a.v!==1||!a.expiresAt||Date.now()>=Number(a.expiresAt))throw new Error("code expired");if(a.type!=="socks5"||!/^socks5:\/\//i.test(String(a.server||"")))throw new Error("unsupported node profile");if(!a.username||!a.password)throw new Error("missing credentials");return a}function Xg(){let e=document.createElement("dialog");e.className="vpn-node-guide",e.innerHTML=`
     <form method="dialog" style="max-width:640px;padding:0">
