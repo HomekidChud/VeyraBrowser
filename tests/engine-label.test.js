@@ -48,3 +48,12 @@ assert.match(uiSource, /function signInNote\(relayLane\) \{/,
   "the sign-in sentence is derived from the engine answer, not frozen at open");
 assert.match(uiSource, /note\.textContent = signInNote\(now\.label === "Veyra Relay"\);/,
   "a panel that corrects its engine corrects the sign-in sentence too");
+
+// The two Chromium relay engines name themselves only when this computer can
+// render; a relay without a browser keeps the plain name.
+const chromium = engineLabel({ relayConnected: true, relayMode: "only", renderCapable: true, pageEngine: "relay-chromium" });
+assert.equal(chromium.label, "Relay Chromium", "the Chromium relay engine names itself");
+assert.equal(engineLabel({ relayConnected: true, relayMode: "only", renderCapable: true, pageEngine: "relay-both" }).label,
+  "Relay Chromium + Relay Proxy", "the combined engine names itself");
+assert.equal(engineLabel({ relayConnected: true, relayMode: "only", renderCapable: false, pageEngine: "relay-chromium" }).label,
+  "Veyra Relay", "a relay that cannot render does not claim Chromium");

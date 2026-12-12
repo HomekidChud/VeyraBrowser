@@ -1672,6 +1672,7 @@ function engineForTab(t) {
     relayConnected: relayHealth.connected === true,
     relayMode: relayHealth.mode,
     renderCapable: relayRendersPages(),
+    pageEngine: pageEngine(),
     browserStreamed: t.browserMode === "BROWSER_ENGINE",
     failoverReason: t.failoverReason || "",
     relayPending: relayPending()
@@ -2321,12 +2322,12 @@ export async function updateSessionPreferences({ silent = false } = {}) {
   const engine = String(settings.pageEngine || "relay");
   const requested = {
     blockTrackers: !!settings.blockTrackers, doNotTrack: !!settings.doNotTrack,
-    pageEngine: ["relay", "proxy", "browser", "auto"].includes(engine) ? engine : "auto"
+    pageEngine: PAGE_ENGINES.includes(engine) ? engine : "auto"
   };
   // Only an explicit Relay or Chromium choice changes the relay policy: sending
   // `relayOnly: false` for "proxy" or "auto" would read as an opt-out and stop
   // the relay carrying a session that still wants it.
-  if (engine === "relay") requested.relayOnly = true;
+  if (isRelayEngine(engine)) requested.relayOnly = true;
   else if (engine === "browser") requested.relayOnly = false;
   const result = await api(`/api/session/${session.id}/prefs`, { json: requested });
   if (!silent && typeof result?.prefs?.doNotTrack !== "boolean") toast("This server has not acknowledged Do Not Track yet; the preference is saved and will apply when supported.", { kind: "warn", ms: 6500 });
@@ -2534,7 +2535,12 @@ const leanFor = url => state.server.leanMode && !laneHosts.has(hostOf(url));
 // pages": Relay (their own computer), Fast proxy (Veyra's address), Chromium
 // (the hosted browser lane) or Automatic. It is separate from `runtime`, which
 // only says how the chosen engine is driven.
-const PAGE_ENGINES = ["relay", "proxy", "browser", "auto"];
+// "relay" is the Relay Proxy: everything is fetched by the program on the
+// visitor's computer. "relay-chromium" renders every page in that computer's
+// Chromium, and "relay-both" does that and falls back to the Relay Proxy when
+// the browser cannot render a page. All three keep the relay as the only exit.
+const PAGE_ENGINES = ["relay", "relay-chromium", "relay-both", "proxy", "browser", "auto"];
+const isRelayEngine = engine => engine === "relay" || engine === "relay-chromium" || engine === "relay-both";
 function pageEngine() {
   const engine = String(settings.pageEngine || "relay");
   return PAGE_ENGINES.includes(engine) ? engine : "auto";
@@ -2561,7 +2567,7 @@ async function capability(url) {
   // Relay and Fast proxy both render on the proxy lane, and a connected relay
   // makes every engine the proxy lane, so nothing here should ask the browser
   // lane whether Chromium is "needed".
-  if (engine === "relay" || engine === "proxy" || relayPinned()) return "FAST_PROXY";
+  if (isRelayEngine(engine) || engine === "proxy" || relayPinned()) return "FAST_PROXY";
   if (settings.runtime === "proxy") return "FAST_PROXY";
   if (settings.runtime === "crawler") return "FAST_PROXY";
 
@@ -2604,7 +2610,7 @@ function desiredStrategy(url) {
   if (relayPinned()) return { ...RELAY_LANE };
   // The Relay engine with no relay running is not a reason to break browsing:
   // fall through to the automatic lanes, and say why in the log once per host.
-  if (engine === "relay") noteRelayEngineOffline(url);
+  if (isRelayEngine(engine)) noteRelayEngineOffline(url);
   if (engine === "browser") return { key: "browser", proxy: false, crawler: false, browser: true, race: false };
   if (engine === "proxy") return { key: "proxy", proxy: true, crawler: false, browser: false, race: false };
 

@@ -38,18 +38,18 @@ assert.doesNotMatch(app, /relayOverviewMarkup[\s\S]{0,4000}creds\.secret/, "the 
 
 // Settings → System and engine: the three engines, Relay first and default
 assert.match(settingsSource, /select\("pageEngine", "Page engine"/, "Settings has a page engine choice");
-assert.match(settingsSource, /\[\["relay", "Veyra Relay \(my computer\)"\], \["proxy", "Fast proxy"\], \["browser", "Chromium \(browser lane\)"\], \["auto", "Automatic"\]\]/, "Relay, Fast proxy and Chromium are all offered");
+assert.match(settingsSource, /\[\["relay", "Relay Proxy \(my computer\)"\], \["relay-chromium", "Relay Chromium \(my computer\)"\], \["relay-both", "Relay Chromium \+ Relay Proxy \(my computer\)"\], \["proxy", "Fast proxy"\], \["browser", "Chromium \(browser lane\)"\], \["auto", "Automatic"\]\]/, "Relay Proxy, Relay Chromium, both together, Fast proxy and Chromium are all offered");
 assert.match(settingsSource, /data-act="openRelayOverview"/, "Settings can open the overview with live credentials");
 assert.match(settingsSource, /hooks\.openRelayOverview\?\.\(creds\.secret, creds\.code\)/, "the overview is opened with the live pair");
 assert.match(core, /pageEngine: "relay"/, "Relay is the default engine");
-assert.match(core, /if \(!\["relay", "proxy", "browser", "auto"\]\.includes\(obj\.pageEngine\)\) obj\.pageEngine = "relay";/, "stored settings migrate onto the new engine");
+assert.match(core, /if \(!\["relay", "relay-chromium", "relay-both", "proxy", "browser", "auto"\]\.includes\(obj\.pageEngine\)\) obj\.pageEngine = "relay";/, "stored settings migrate onto the new engine");
 
 // The engine decides the lane, and a connected relay is final
 assert.match(app, /function pageEngine\(\)/, "the engine is read in one place");
 assert.match(app, /if \(relayPinned\(\)\) return \{ \.\.\.RELAY_LANE \};/, "a connected relay pins every page to the relay lane");
 assert.match(app, /if \(base\.relay\) return base;/, "the relay lane never escalates to Chromium");
-assert.match(app, /if \(engine === "relay" \|\| engine === "proxy" \|\| relayPinned\(\)\) return "FAST_PROXY";/, "the capability probe does not ask for Chromium on the relay lane");
-assert.match(app, /if \(engine === "relay"\) requested\.relayOnly = true;/, "the relay choice is sent to the session");
+assert.match(app, /if \(isRelayEngine\(engine\) \|\| engine === "proxy" \|\| relayPinned\(\)\) return "FAST_PROXY";/, "the capability probe does not ask for Chromium on the relay lane");
+assert.match(app, /if \(isRelayEngine\(engine\)\) requested\.relayOnly = true;/, "the relay choice is sent to the session");
 assert.match(app, /else if \(engine === "browser"\) requested\.relayOnly = false;/, "only an explicit Chromium choice opts out of the relay");
 
 console.log("Relay overview and page engine checks passed");

@@ -209,7 +209,7 @@ export function migrateSettings(obj) {
     // everything. Relay is the default because a relay that is connected is
     // the visitor's own connection: leaving it unset would keep handing pages
     // to Veyra's address after they had explicitly started a relay.
-    if (!["relay", "proxy", "browser", "auto"].includes(obj.pageEngine)) obj.pageEngine = "relay";
+    if (!["relay", "relay-chromium", "relay-both", "proxy", "browser", "auto"].includes(obj.pageEngine)) obj.pageEngine = "relay";
     obj.settingsVersion = 8;
   }
   if (Number(obj.settingsVersion) < 7) {
