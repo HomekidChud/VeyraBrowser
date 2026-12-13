@@ -33,6 +33,8 @@ assert.match(appSource, /savedOnPc: String\(onPc\.path \|\| ""\)/,
   "the path the computer wrote is kept with the entry");
 assert.match(appSource, new RegExp("let session; try \\{ session = await ensureSession\\(\\); \\} catch \\(e\\) \\{ toast\\(e\\.message"),
   "a relay that cannot take the file leaves the ordinary download in place");
+assert.match(appSource, /const handle = await window\.showSaveFilePicker\(\{ suggestedName: item\.name \}\);/,
+  "the save picker does not reject the file with a wildcard extension");
 assert.match(appSource, /\$\{d\.savedOnPc \? ", saved on your PC" : ""\}/,
   "the list says when a file lives on the computer rather than in the tab");
 
