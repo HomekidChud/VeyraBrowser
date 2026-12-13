@@ -615,6 +615,7 @@ function openMainMenu() {
     menuItem("i-star", settings.showBookmarksBar ? "Hide bookmarks bar" : "Show bookmarks bar", "bookmarksBar", () => { settings.showBookmarksBar = !settings.showBookmarksBar; saveSettings(); }),
     "zoom",
     menuItem("i-printer", "Print page", "print", () => B.printPage()),
+    menuItem("i-download", "Download this page", "", () => B.startDownload(t.url, ""), { disabled: !onPage }),
     menuItem("i-find", "Find in page", "find", () => B.openFind(), { disabled: !onPage || t?.browserMode === "BROWSER_ENGINE" }),
     "-",
     menuItem("i-vpn", "Veyra VPN", "vpn", () => B.openInternal("vpn"), { badge: B.state.vpn.connected ? "ON" : "" }),

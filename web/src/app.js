@@ -5820,6 +5820,16 @@ async function handleMessage(e) {
     void loadInTab(popup, target, { loadFrame: true });
     return;
   }
+  if (d.type === "veyra:download" && d.url) {
+    // A file link in the page is a download the visitor asked for. Only this
+    // tab's own frame may start it, and it goes through the same download path
+    // as the rest of the app so the file appears in Downloads.
+    if (e.origin !== API_ORIGIN || frameFor(t)?.contentWindow !== e.source || t.view !== "page" || t.localPage) return;
+    const url = canonical(d.url);
+    if (!url) return;
+    void startDownload(url, String(d.name || "").slice(0, 180));
+    return;
+  }
   if (d.type === "veyra:relay-act" && d.url) {
     // The framed page reported a press. Only the frame of this tab may ask,
     // and the press is performed by the relay that carries the session, never
