@@ -11,10 +11,14 @@ const uiSource = read("ui.js");
 // re-applied to every new session, and only an explicit Disconnect ends it.
 assert.match(appSource, /async function keepStoredRelay\(\) \{/,
   "there is one place that re-binds a session to the relay already connected");
-assert.match(appSource, /if \(!session \|\| !stored \|\| stored\.paused === true\) return false;/,
-  "a relay the visitor disconnected is never re-applied behind their back");
+assert.match(appSource, /if \(!session \|\| !stored\) return false;/,
+  "there is one place that re-binds a session to the relay already connected");
+assert.match(appSource, /if \(stored\.paused === true\) \{[\s\S]*?\/relay\/unpair[\s\S]*?Relay stayed disconnected for this session\./,
+  "a relay the visitor disconnected is actively kept off a new session, not re-applied behind their back");
 assert.match(appSource, /if \(already && relayHealth\.code === stored\.code\) return false;/,
   "a session that already carries the relay is left alone instead of pairing again");
+assert.match(appSource, /if \(sessionCode && sessionCode !== stored\.code\) return false;/,
+  "a stored relay never overwrites a different relay the session deliberately paired");
 assert.match(appSource, /\/api\/session\/\$\{encodeURIComponent\(session\.id\)\}\/relay\/pair/,
   "re-binding uses the same pairing endpoint a share link uses");
 assert.match(appSource, /Relay reconnected to this session; it stays connected until you disconnect it\./,
