@@ -4730,7 +4730,7 @@ export async function startDownload(url, name = "") {
     const reader = res.body?.getReader(); const chunks = [];
     let writer = null;
     if (reader && window.showSaveFilePicker) {
-      const handle = await window.showSaveFilePicker({ suggestedName: item.name, types: [{ description: "Download", accept: { "application/octet-stream": [".*"] } }] });
+      const handle = await window.showSaveFilePicker({ suggestedName: item.name });
       writer = await handle.createWritable();
     } else if (item.total > MAX_IN_MEMORY_DOWNLOAD) {
       throw new Error("This download is over the 100 MB browser-memory limit. Use a browser with streaming file saving to continue.");
