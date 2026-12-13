@@ -1607,10 +1607,34 @@ async function keepStoredRelay() {
   if (INCOGNITO || relayRebindBusy) return false;
   const session = state.session;
   const stored = storedRelayCreds();
-  if (!session || !stored || stored.paused === true) return false;
-  const already = String(session.relayCode || "") === stored.code && String(session.relaySecret || "") === stored.secret;
+  if (!session || !stored) return false;
+  const sessionCode = String(session.relayCode || "");
+  if (stored.paused === true) {
+    // A new signed-in session is created with the account relay already
+    // attached. If the visitor disconnected that same relay, honour the pause
+    // here instead of letting the fresh session silently undo it.
+    if (sessionCode !== stored.code) return false;
+    relayRebindBusy = true;
+    try {
+      await api(`/api/session/${encodeURIComponent(session.id)}/relay/unpair`, {
+        method: "POST", json: {}, timeoutMs: 12000, noFailover: true
+      });
+      Object.assign(session, { relayCode: "", relaySecret: "", relayPermanent: false, relayExpiresAt: null });
+      if (state.session === session) {
+        relayHealth = { code: "", at: 0, connected: false, mode: "", caps: [] };
+        addLog("info", "Relay stayed disconnected for this session.");
+        hooks.onSessionChanged?.();
+      }
+      return true;
+    } catch { return false; } finally { relayRebindBusy = false; }
+  }
+  const already = sessionCode === stored.code && String(session.relaySecret || "") === stored.secret;
   if (already && relayHealth.code === stored.code) return false;
   if (already) { void primeRelayHealth(0); return true; }
+  // The session may have been paired to a different relay (for example by a
+  // sharing link). A stored pairing is only a fallback for a session without
+  // one; it must never overwrite a relay the visitor deliberately chose.
+  if (sessionCode && sessionCode !== stored.code) return false;
   relayRebindBusy = true;
   try {
     const body = await api(`/api/session/${encodeURIComponent(session.id)}/relay/pair`, {

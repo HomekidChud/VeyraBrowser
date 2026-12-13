@@ -15,8 +15,10 @@ const outdir = path.join(web, "dist");
 // The training-help prompt and its contribution sender add a few hundred
 // bytes: a one-off question, a settings toggle and one small POST. Handing a
 // download to the relay's own computer adds a capability check and one job
-// POST, which is what lets a large file skip this tab entirely.
-const maxGzipBytes = 196 * 1024;
+// POST, which is what lets a large file skip this tab entirely. Keeping a
+// disconnected relay off a fresh signed-in session adds one unpair and the
+// guard that stops stored credentials replacing a deliberately chosen relay.
+const maxGzipBytes = 197 * 1024;
 const maxCssGzipBytes = 80 * 1024;
 
 await fs.rm(outdir, { recursive: true, force: true });
