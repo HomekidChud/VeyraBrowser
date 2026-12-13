@@ -9,6 +9,7 @@ import { readServerFile } from "./server-source.js";
 // checks pin the hand-off, the return leg, and the fallback that keeps an
 // ordinary download working for a visitor with no relay.
 const appSource = fs.readFileSync(new URL("../web/src/app.js", import.meta.url), "utf8");
+const uiSource = fs.readFileSync(new URL("../web/src/ui.js", import.meta.url), "utf8");
 const serverSource = readServerFile("src/server.js");
 const relaySource = readServerFile("relay/veyra-relay.js");
 const egressSource = readServerFile("src/network/device-egress.js");
@@ -34,6 +35,13 @@ assert.match(appSource, new RegExp("let session; try \\{ session = await ensureS
   "a relay that cannot take the file leaves the ordinary download in place");
 assert.match(appSource, /\$\{d\.savedOnPc \? ", saved on your PC" : ""\}/,
   "the list says when a file lives on the computer rather than in the tab");
+
+assert.match(appSource, /if \(d\.type === "veyra:download" && d\.url\) \{/,
+  "the app accepts the page's download report");
+assert.match(appSource, /frameFor\(t\)\?\.contentWindow !== e\.source \|\| t\.view !== "page" \|\| t\.localPage\) return;[\s\S]*?void startDownload\(url, String\(d\.name \|\| ""\)\.slice\(0, 180\)\);/,
+  "only this tab's page frame may start a download, and it goes through the tracked download path");
+assert.match(uiSource, /menuItem\("i-download", "Download this page", "", \(\) => B\.startDownload\(t\.url, ""\), \{ disabled: !onPage \}\)/,
+  "the page menu can download the page a visitor is on");
 
 assert.match(appSource, /data-open-pc="\$\{d\.id\}" title="Open it with the programs on your computer">Open</,
   "a file on the computer can be opened there");
