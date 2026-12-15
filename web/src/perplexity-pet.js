@@ -4,9 +4,10 @@
 import { api, API, hooks, toast } from "./core.js?v=8.56.2-fast-stop";
 
 const STORE = "veyra:perplexity-link";
+const CURSOR_STORE = "veyra:perplexity-cursor:";
 const POLL_MS = 2500;
 let token = "";
-let cursor = 0;
+let cursor = null;
 let timer = 0;
 let connected = false;
 let messages = [];
@@ -19,6 +20,22 @@ function readToken() {
 }
 function writeToken(value) {
   try { value ? localStorage.setItem(STORE, value) : localStorage.removeItem(STORE); } catch {}
+}
+function readCursor(value) {
+  if (!value) return null;
+  try {
+    const raw = localStorage.getItem(`${CURSOR_STORE}${value}`);
+    const n = Number(raw);
+    return raw !== null && Number.isFinite(n) && n >= 0 ? n : null;
+  } catch { return null; }
+}
+function writeCursor(value, n) {
+  if (!value) return;
+  try { localStorage.setItem(`${CURSOR_STORE}${value}`, String(Math.max(0, Number(n) || 0))); } catch {}
+}
+function clearCursor(value) {
+  if (!value) return;
+  try { localStorage.removeItem(`${CURSOR_STORE}${value}`); } catch {}
 }
 
 function esc(value) {
@@ -188,7 +205,8 @@ async function poll() {
     const bubbleEl = panel?.querySelector("#ppBubble");
     if (bubbleEl) bubbleEl.classList.toggle("on", connected);
     for (const event of data?.events || []) {
-      cursor = Math.max(cursor, Number(event.id) || 0);
+      cursor = Math.max(Number(cursor) || 0, Number(event.id) || 0);
+      writeCursor(token, cursor);
       if (event.type === "message") {
         if (event.from === "pet") {
           const pending = messages.find(m => m.local && m.text === event.text);
@@ -207,10 +225,20 @@ async function poll() {
   if (token) timer = setTimeout(poll, POLL_MS);
 }
 
+async function primeCursor() {
+  if (!token) return;
+  try {
+    const data = await api(`/api/perplexity/link/${encodeURIComponent(token)}/events?pet=1&after=0`, { timeoutMs: 10000 });
+    cursor = Math.max(0, Number(data?.cursor) || 0);
+    writeCursor(token, cursor);
+  } catch { cursor = 0; }
+}
+
 function mount() {
   if (!token || panel) return;
   bubble();
-  poll();
+  if (cursor == null) primeCursor().finally(() => poll());
+  else poll();
 }
 function unmount() {
   clearTimeout(timer);
@@ -218,7 +246,7 @@ function unmount() {
   panel = null;
   connected = false;
   messages = [];
-  cursor = 0;
+  cursor = null;
   renderSettings();
 }
 
@@ -230,6 +258,7 @@ async function createLink() {
     if (!data?.token) throw new Error("No link token returned");
     token = data.token;
     cursor = 0;
+    writeCursor(token, 0);
     messages = [{ from: "system", text: "Link created. Add it to Perplexity as a connector, then ask it to do something here." }];
     writeToken(token);
     mount();
@@ -243,7 +272,9 @@ async function createLink() {
 }
 
 function disconnect() {
+  const old = token;
   writeToken("");
+  clearCursor(old);
   token = "";
   unmount();
   toast("Perplexity disconnected");
@@ -258,6 +289,7 @@ export function initPerplexityPet() {
   });
   const start = () => {
     token = readToken();
+    cursor = token ? readCursor(token) : null;
     renderSettings();
     if (token) mount();
   };
