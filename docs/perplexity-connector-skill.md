@@ -92,7 +92,7 @@ Every successful result also includes a `snapshot` with `at`, `active`, and
 `tabs`. Each tab has `id`, `title`, `url`, `view`, `active`, `loading`, and
 `error`. This is tab state, not a screenshot image; use it to confirm that the
 action changed the expected tab and to see whether a page is still loading or
-failed. The `update` command returns its result first, then reloads the page; the pet reconnects after the reload.
+failed. The `update` command returns its result first, then reloads the page; the pet reconnects after the reload and remembers its event cursor, so old commands are not replayed.
 
 ## Suggested flow
 

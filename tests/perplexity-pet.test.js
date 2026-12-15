@@ -8,6 +8,9 @@ const docs = readFileSync(new URL("../docs/perplexity-connector-skill.md", impor
 assert.match(pet, /function snapshotState\(B\)/, "pet must build a tab-state snapshot");
 assert.match(pet, /case "snapshot":/, "pet must support an on-demand snapshot action");
 assert.match(pet, /if \(!result\.snapshot\) result = \{ \.\.\.result, snapshot: snapshotState\(B\) \}/, "every successful pet result must include a snapshot");
+assert.match(pet, /const CURSOR_STORE = "veyra:perplexity-cursor:"/, "pet must persist its event cursor");
+assert.match(pet, /async function primeCursor\(\)/, "pet must start from the latest cursor when none is saved");
+assert.match(pet, /writeCursor\(token, cursor\)/, "pet must save the cursor as events are read");
 assert.match(pet, /case "update":\n      case "reload":/, "pet must support update and reload actions");
 assert.match(pet, /reloadAfterResult = true/, "update must schedule a reload");
 assert.match(pet, /location\.reload\(\)/, "update must reload the app");
