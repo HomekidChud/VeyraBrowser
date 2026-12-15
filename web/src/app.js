@@ -58,6 +58,7 @@ import { mountTikTokPlayer, resolveSharedTikTokPost, tiktokTarget, tiktokPlayerP
 import { DIRECT_SITE_NOTICE, SLOW_PROXY_NOTICE, originalSiteUrl, proxyStatusNotice, siteLoadErrorMarkup } from "./site-recovery.js?v=4";
 import { describeError, errorReportText, normalizeErrorCode } from "./error-codes.js?v=2";
 import { isXnxxVideoPage } from "./video-routing.js?v=1";
+import { veyraChromiumLink, launchVeyraChromium } from "./relay-command.js?v=7";
 import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
 import { keepProxyWithRelay, browserLaneAllowed, relayRenderDecision } from "./relay-escalation.js?v=3";
 import { engineLabel } from "./engine-label.js?v=1";
@@ -1205,8 +1206,31 @@ export function setLoading(on, pct = 0, message = "Loading…") {
   if (t) t.loading = !!on && t.view === "page";
   line.style.width = on ? `${Math.max(6, Math.min(100, pct))}%` : "0%";
   box.classList.toggle("hidden", !on); $("frameLoaderText").textContent = message;
+  if (!on) $("chromiumHelp")?.remove();
   setStopButton(on);
   renderTabsSoon();
+}
+// The hosted Chromium lane is a small shared machine; when it is busy or cold
+// the visitor used to sit on "Starting Chromium…" with no way out. After a
+// while, offer the installed Veyra app, which runs Chromium on their own device.
+function armChromiumHelp(t, url) {
+  clearTimeout(t.chromiumHelpTimer);
+  t.chromiumHelpTimer = setTimeout(() => {
+    if (!t.loading || activeTab() !== t || t.url !== url && hostOf(t.url) !== hostOf(url)) return;
+    const box = $("frameLoader"); if (!box || $("chromiumHelp")) return;
+    const help = document.createElement("div");
+    help.id = "chromiumHelp"; help.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px";
+    help.innerHTML = `<span class="muted small" style="flex-basis:100%;text-align:center">Chromium is taking longer than usual.</span><button class="btn primary sm" type="button" data-help="app">Open in Veyra Chromium app</button><button class="btn ghost sm" type="button" data-help="stop">Stop</button>`;
+    box.appendChild(help);
+    help.addEventListener("click", async e => {
+      const act = e.target.closest("[data-help]")?.dataset.help;
+      if (act === "stop") { $("reloadBtn")?.click?.(); return help.remove(); }
+      if (act !== "app") return;
+      const link = veyraChromiumLink({ code: state.session?.relayCode, secret: state.session?.relaySecret, server: API, url });
+      if (!link) return toast("Start a new session, then try again", { kind: "err" });
+      if (!(await launchVeyraChromium(link))) toast("Veyra Chromium did not open. Install the Veyra app (Settings, Relay) once and this will open it automatically.", { kind: "warn", ms: 8000 });
+    });
+  }, 25000);
 }
 let tabsRaf = 0; function renderTabsSoon() { if (tabsRaf) return; tabsRaf = requestAnimationFrame(() => { tabsRaf = 0; renderTabs(); }); }
 
@@ -2919,6 +2943,9 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   t.loadStrategy = strategy.key;
   t.done = true;
   if (activeTab() === t) setLoading(true, 24, strategy.race ? "Starting fast page pipeline…" : strategy.browser ? "Starting Chromium…" : strategy.crawler ? "Loading page + warming required assets…" : t.relayRender ? `Rendering ${hostOf(url)} in your browser…` : "Loading through the fast proxy…");
+
+  clearTimeout(t.chromiumHelpTimer);
+  if (strategy.browser && activeTab() === t) armChromiumHelp(t, url);
 
   const setProxyFrame = (frame, src) => {
     clearTimeout(t.proxySlowTimer);
