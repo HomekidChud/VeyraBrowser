@@ -81,6 +81,8 @@ Supported actions:
 | `switch_tab` | `id` | Switches to that tab. |
 | `close_tab` | `id` | Closes that tab. |
 | `snapshot` | none | Returns the active tab and full tab state without changing anything. |
+| `update` | none | Reloads Veyra after returning the result; use this to apply a new deployment. |
+| `reload` | none | Alias for `update`. |
 
 The command response is only an acknowledgement. Watch for a matching `result`
 event with `command_id` equal to the command's event `id` to learn whether it
@@ -90,7 +92,7 @@ Every successful result also includes a `snapshot` with `at`, `active`, and
 `tabs`. Each tab has `id`, `title`, `url`, `view`, `active`, `loading`, and
 `error`. This is tab state, not a screenshot image; use it to confirm that the
 action changed the expected tab and to see whether a page is still loading or
-failed.
+failed. The `update` command returns its result first, then reloads the page; the pet reconnects after the reload.
 
 ## Suggested flow
 

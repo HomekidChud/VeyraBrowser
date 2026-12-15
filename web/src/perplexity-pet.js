@@ -129,6 +129,7 @@ async function runCommand(event) {
   const B = hooks.B;
   const args = event.args || {};
   let result;
+  let reloadAfterResult = false;
   try {
     switch (event.action) {
       case "navigate":
@@ -159,12 +160,18 @@ async function runCommand(event) {
       case "snapshot":
         result = { snapshot: snapshotState(B) };
         break;
+      case "update":
+      case "reload":
+        result = { reloading: true };
+        reloadAfterResult = true;
+        break;
       default:
         throw new Error(`Unknown action: ${event.action}`);
     }
     if (!result.snapshot) result = { ...result, snapshot: snapshotState(B) };
     addMessage({ from: "system", text: `${event.action}: done` });
     await api(`/api/perplexity/link/${encodeURIComponent(token)}/result`, { json: { command_id: event.id, ok: true, result }, timeoutMs: 12000 });
+    if (reloadAfterResult) setTimeout(() => location.reload(), 500);
   } catch (e) {
     addMessage({ from: "system", text: `${event.action}: ${e.message}` });
     try { await api(`/api/perplexity/link/${encodeURIComponent(token)}/result`, { json: { command_id: event.id, ok: false, result: e.message }, timeoutMs: 12000 }); } catch {}
