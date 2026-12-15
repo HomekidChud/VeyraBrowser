@@ -2609,6 +2609,20 @@ function noteRelayEngineOffline(url) {
   relayOfflineNotice.add(host);
   addLog("warn", `The Relay engine is selected but no relay is connected, so ${host} loads through Veyra. Start the relay from Settings → Veyra VPN to use your own connection.`);
 }
+// A connected relay can still have no browser to render with (an old install,
+// or a macOS build Gatekeeper refused). Pages work through its proxy, but the
+// selected engine is not doing what its name says, so say so once per relay.
+const relayRenderMissingNotice = new Set();
+function noteRelayRenderMissing() {
+  const key = relayHealth.code || "relay";
+  if (relayRenderMissingNotice.has(key)) return;
+  relayRenderMissingNotice.add(key);
+  addLog("warn", "Relay Chromium is selected, but this relay cannot render pages, so they load through its proxy. Start the current relay from Settings → Veyra Relay.");
+}
+const relayChromiumMissing = () => {
+  const engine = pageEngine();
+  return (engine === "relay-chromium" || engine === "relay-both") && relayOnlyActive() && !relayRendersPages();
+};
 const RELAY_LANE = { key: "relay", proxy: true, crawler: false, browser: false, race: false, relay: true };
 async function capability(url) {
   const engine = pageEngine();
@@ -2936,6 +2950,11 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
     if (relayRendersPages()) t.relayRender = true;
     else addLog("warn", `${hostOf(url)} needs a real browser, and the relay program running on your computer cannot render pages yet — start the current relay from Settings → Veyra Relay.`);
   }
+  // The selected engine promised Chromium on the visitor's computer. When the
+  // relay has no browser to give, the page still loads — through the relay
+  // proxy — but the visitor is told, once per relay, instead of being left to
+  // wonder why Relay Chromium looks exactly like the plain proxy.
+  if (relayChromiumMissing()) noteRelayRenderMissing();
   if (trackHistory) recordHistory(record?.kind || "page", url, record?.title || hostOf(url), session.id);
   let strategy = forceBrowser ? { key: "browser", proxy: false, crawler: false, browser: true, race: false }
     : (useMediaProxy || tiktokProxy) ? { key: "proxy", proxy: true, crawler: false, browser: false, race: false } : resolveStrategy(url);

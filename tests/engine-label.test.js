@@ -57,3 +57,16 @@ assert.equal(engineLabel({ relayConnected: true, relayMode: "only", renderCapabl
   "Relay Chromium + Relay Proxy", "the combined engine names itself");
 assert.equal(engineLabel({ relayConnected: true, relayMode: "only", renderCapable: false, pageEngine: "relay-chromium" }).label,
   "Veyra Relay", "a relay that cannot render does not claim Chromium");
+// A Chromium engine with no browser on the relay is a degraded state, not a
+// normal relay: the page did load (through the proxy half), so the row says
+// both what carried it and why Chromium is missing.
+const degraded = engineLabel({ relayConnected: true, relayMode: "only", renderCapable: false, pageEngine: "relay-chromium" });
+assert.equal(degraded.tone, "warn", "a Chromium engine served by the proxy is flagged, not painted green");
+assert.match(degraded.note, /Chromium unavailable/, "the row explains that the relay has no Chromium to give");
+assert.match(degraded.note, /relay proxy/, "the row names the engine that actually carried the page");
+assert.equal(engineLabel({ relayConnected: true, relayMode: "only", renderCapable: false, pageEngine: "relay-both" }).tone,
+  "warn", "the combined engine is flagged the same way when it cannot render");
+assert.equal(engineLabel({ relayConnected: true, relayMode: "only", renderCapable: false, pageEngine: "relay" }).tone,
+  "ok", "a plain relay engine without render is not degraded, it never claimed Chromium");
+assert.equal(engineLabel({ relayConnected: true, relayMode: "only", renderCapable: false }).tone,
+  "ok", "no Chromium engine selected means nothing to warn about");

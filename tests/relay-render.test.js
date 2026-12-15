@@ -45,6 +45,18 @@ assert.match(appSource, /function relayNeedsRender\(url\) \{\n  return hostNeeds
   "a Google search page is relay-rendered alongside the Chromium-only hosts");
 assert.match(appSource, /hostNeedsBrowser: relayNeedsRender\(url\)/,
   "the render decision is told a Google search needs a browser");
+// A relay can be connected and still advertise no render capability (an old
+// install, or a macOS build Gatekeeper never let start). Serving every page
+// through the relay proxy without saying so made "Relay Chromium" look broken
+// and identical to the plain proxy.
+assert.match(appSource, /const relayChromiumMissing = \(\) => \{\n  const engine = pageEngine\(\);\n  return \(engine === "relay-chromium" \|\| engine === "relay-both"\) && relayOnlyActive\(\) && !relayRendersPages\(\);\n\};/,
+  "a selected Chromium engine with no render capability is detected");
+assert.match(appSource, /if \(relayChromiumMissing\(\)\) noteRelayRenderMissing\(\);/,
+  "every page load checks whether the selected Chromium engine can actually render");
+assert.match(appSource, /Relay Chromium is selected, but this relay cannot render pages/,
+  "the visitor is told the Chromium engine is running through the relay proxy");
+assert.match(appSource, /if \(relayRenderMissingNotice\.has\(key\)\) return;/,
+  "the notice is said once per relay, not on every page");
 assert.match(relaySource, /if \(job && job\.kind === "render"\) return renderPage\(job\);/,
   "the relay program handles a render job");
 assert.match(relaySource, /const caps = \["download", "open", "share"\];\n  if \(BROWSER_MODE\) \{[\s\S]*?const embedded = renderBridgeTarget\(\);[\s\S]*?const external = !browserDisabled && \(browserState \|\| findBrowser\(\)\);[\s\S]*?if \(external\) caps\.push\("render", "act"\);\n    else if \(embedded\) caps\.push\("render"\);/,
