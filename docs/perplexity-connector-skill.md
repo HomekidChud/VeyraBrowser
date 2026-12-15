@@ -77,13 +77,20 @@ Supported actions:
 | `navigate` | `url` | Opens the URL in the active tab. |
 | `new_tab` | `url` (optional) | Opens a new tab, optionally at the URL. |
 | `search` | `query` | Runs a Veyra search. |
-| `list_tabs` | none | Returns open tabs with id, title, url, view, active. |
+| `list_tabs` | none | Returns open tabs with id, title, url, view, active. Tab ids are strings such as `t4`. |
 | `switch_tab` | `id` | Switches to that tab. |
 | `close_tab` | `id` | Closes that tab. |
+| `snapshot` | none | Returns the active tab and full tab state without changing anything. |
 
 The command response is only an acknowledgement. Watch for a matching `result`
 event with `command_id` equal to the command's event `id` to learn whether it
 worked. Results look like `{ "ok": true, "result": { "navigated": "..." } }`.
+
+Every successful result also includes a `snapshot` with `at`, `active`, and
+`tabs`. Each tab has `id`, `title`, `url`, `view`, `active`, `loading`, and
+`error`. This is tab state, not a screenshot image; use it to confirm that the
+action changed the expected tab and to see whether a page is still loading or
+failed.
 
 ## Suggested flow
 

@@ -112,6 +112,19 @@ function addMessage(m) {
   renderLog();
 }
 
+function snapshotState(B) {
+  const tabs = B.state.tabs.map(t => ({
+    id: t.id,
+    title: t.title || "",
+    url: t.url || "",
+    view: t.view || "",
+    active: B.activeTab() === t,
+    loading: !!t.loading,
+    error: t.errorCode || ""
+  }));
+  return { at: new Date().toISOString(), active: tabs.find(t => t.active) || null, tabs };
+}
+
 async function runCommand(event) {
   const B = hooks.B;
   const args = event.args || {};
@@ -136,16 +149,20 @@ async function runCommand(event) {
         result = { tabs: B.state.tabs.map(t => ({ id: t.id, title: t.title, url: t.url, view: t.view, active: B.activeTab() === t })) };
         break;
       case "switch_tab":
-        B.switchTab(Number(args.id));
-        result = { switched: Number(args.id) };
+        B.switchTab(String(args.id));
+        result = { switched: String(args.id) };
         break;
       case "close_tab":
-        B.closeTab(Number(args.id));
-        result = { closed: Number(args.id) };
+        B.closeTab(String(args.id));
+        result = { closed: String(args.id) };
+        break;
+      case "snapshot":
+        result = { snapshot: snapshotState(B) };
         break;
       default:
         throw new Error(`Unknown action: ${event.action}`);
     }
+    if (!result.snapshot) result = { ...result, snapshot: snapshotState(B) };
     addMessage({ from: "system", text: `${event.action}: done` });
     await api(`/api/perplexity/link/${encodeURIComponent(token)}/result`, { json: { command_id: event.id, ok: true, result }, timeoutMs: 12000 });
   } catch (e) {
