@@ -18,7 +18,10 @@ const outdir = path.join(web, "dist");
 // POST, which is what lets a large file skip this tab entirely. Keeping a
 // disconnected relay off a fresh signed-in session adds one unpair and the
 // guard that stops stored credentials replacing a deliberately chosen relay.
-const maxGzipBytes = 197 * 1024;
+// Saying that a Chromium relay engine has no browser to render with (an old,
+// unsigned or Gatekeeper-blocked install) costs one capability check, one
+// dedupe set and one warning line; the rest of the ceiling is untouched.
+const maxGzipBytes = 198 * 1024;
 const maxCssGzipBytes = 80 * 1024;
 
 await fs.rm(outdir, { recursive: true, force: true });

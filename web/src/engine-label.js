@@ -37,6 +37,17 @@ export function engineLabel({
     if (renderCapable && pageEngine === "relay-both") {
       return { label: "Relay Chromium + Relay Proxy", tone: "ok", note: "your computer · Chromium, with the proxy as backup" };
     }
+    // A Chromium engine was selected but this relay cannot render: an older,
+    // unsigned or Gatekeeper-blocked install never started its browser. The
+    // page did load, through the proxy half of the relay, so name that engine
+    // and say why instead of quietly dropping the Chromium part of the name.
+    if (pageEngine === "relay-chromium" || pageEngine === "relay-both") {
+      return {
+        label: "Veyra Relay",
+        tone: "warn",
+        note: "your computer · Chromium unavailable, so pages use the relay proxy"
+      };
+    }
     return {
       label: "Veyra Relay",
       tone: "ok",
