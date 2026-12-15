@@ -58,3 +58,17 @@ assert.ok(maskRelaySecret(termux).includes("command -v node"), "the masked phone
 assert.ok(!maskRelaySecret(termux).includes(secret), "the masked phone line hides the secret");
 
 console.log("Relay command checks passed");
+
+import { veyraChromiumLink } from "../web/src/relay-command.js";
+{
+  const link = veyraChromiumLink({ code, secret, server: "https://veyraserver-xscy.onrender.com/path", url: "https://example.com/" });
+  const parsed = new URL(link);
+  assert.equal(parsed.protocol, "veyra:");
+  assert.equal(parsed.searchParams.get("code"), code);
+  assert.equal(parsed.searchParams.get("secret"), secret);
+  assert.equal(parsed.searchParams.get("server"), "https://veyraserver-xscy.onrender.com");
+  assert.equal(parsed.searchParams.get("url"), "https://example.com/");
+  assert.equal(veyraChromiumLink({ code: "no", secret }), "", "bad credentials never produce a link");
+  assert.equal(new URL(veyraChromiumLink({ code, secret, url: "javascript:alert(1)" })).searchParams.get("url"), null);
+  assert.equal(new URL(veyraChromiumLink({ code, secret, server: "http://evil.test" })).searchParams.get("server"), null);
+}
