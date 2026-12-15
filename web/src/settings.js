@@ -4,7 +4,7 @@ import { changeStudioAppearance, studioMarkup, wireStudio } from "./studio.js?v=
 import { performanceMarkup } from "./velocity.js?v=2";
 import { STREAM_PRESETS, streamPreset, measureVeyraConnection } from "./remote-frames.js?v=1";
 import { settingsPins, settingSearchTerms, settingTextMatches } from "./settings-model.js?v=1";
-import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL, RELAY_WINDOWS_URL, RELAY_APP_PORTABLE_URL, RELAY_APP_MAC_ARM_URL, RELAY_APP_MAC_INTEL_URL, RELAY_APP_ANDROID_URL, RELAY_APP_MAC_INSTALL_COMMAND } from "./relay-command.js?v=7";
+import { relayCommand, maskRelaySecret, relayStatusText, relayLifetimeText, RELAY_SCRIPT_URL, RELAY_WINDOWS_URL, RELAY_APP_PORTABLE_URL, RELAY_APP_MAC_ARM_URL, RELAY_APP_MAC_INTEL_URL, RELAY_APP_ANDROID_URL, RELAY_APP_MAC_INSTALL_COMMAND, veyraChromiumLink, launchVeyraChromium } from "./relay-command.js?v=7";
 import { BINDING_KEY_GROUPS, assignableBinding, buildShortcutBinding, shortcutClashes, storeShortcutKeys } from "./shortcuts-model.js?v=2";
 import { GUIDES } from "./settings-guides.js?v=2";
 import { SEARCH_PRIVACY, searchPrivacy } from "./search-privacy.js?v=1";
@@ -545,6 +545,15 @@ async function act(a, el) {
       if (!command) return toast("Start a new session for a relay command", { kind: "err" });
       return copyText(command);
     }
+    case "openVeyraChromium": {
+      const session = B.state.session;
+      const link = veyraChromiumLink({ code: session?.relayCode, secret: session?.relaySecret, server: API });
+      if (!link) return toast("Start a new session first, then open Veyra Chromium", { kind: "err" });
+      toast("Opening Veyra Chromium on this device…");
+      if (await launchVeyraChromium(link)) return;
+      toast("Veyra Chromium did not open. Install the app once and this button will start it automatically.", { kind: "warn", ms: 7000 });
+      return $("settingsBody")?.querySelector(".relay-app-card, [data-relay-app]")?.scrollIntoView?.({ block: "center" });
+    }
     case "revokeRelay": {
       const session = B.state.session;
       const code = String(session?.relayCode || "");
@@ -975,7 +984,8 @@ async function renderRelayCard() {
   el.innerHTML = `
     <pre class="relay-command">${esc(maskRelaySecret(command))}</pre>
     <div class="relay-actions">
-      <button class="btn primary sm" data-act="copyRelayCommand">Copy command</button>
+      <button class="btn primary sm" data-act="openVeyraChromium">Open in Veyra Chromium</button>
+      <button class="btn ghost sm" data-act="copyRelayCommand">Copy command</button>
       <button class="btn ghost sm" data-act="openRelayOverview">Open relay overview</button>
       <button class="btn ghost sm" data-act="copyRelayCommandWindows">Copy for Windows</button>
       <button class="btn ghost sm" data-act="copyRelayCommandTermux">Copy for Android (Termux)</button>

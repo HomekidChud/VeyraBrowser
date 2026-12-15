@@ -89,3 +89,52 @@ export function relayLifetimeText({ permanent, expiresAt } = {}) {
   if (Number.isNaN(when.getTime())) return "This relay belongs to the current session and stops when that session ends.";
   return `This relay belongs to the current session and stops when that session ends (${when.toLocaleString()}). Sign in to keep one permanently.`;
 }
+
+// veyra:// link that makes the installed Veyra app open itself, pair with this
+// session and (optionally) load a page in Chromium on that computer. Pages
+// cannot start programs, but the operating system routes this scheme to the
+// app, so it works from GitHub Pages, a phone browser or any other origin.
+export function veyraChromiumLink({ code, secret, server, url } = {}) {
+  const safeCode = relayCredential(code);
+  const safeSecret = relayCredential(secret);
+  if (!safeCode || !safeSecret) return "";
+  const params = new URLSearchParams({ code: safeCode, secret: safeSecret });
+  try {
+    const origin = new URL(String(server || "")).origin;
+    if (/^https:\/\//.test(origin)) params.set("server", origin);
+  } catch {}
+  try {
+    const target = new URL(String(url || ""));
+    if (/^https?:$/.test(target.protocol)) params.set("url", target.toString());
+  } catch {}
+  return `veyra://open?${params}`;
+}
+
+// Opens the link and reports whether the app answered. A browser gives no
+// direct signal, so a launch counts as handled when the page loses focus or is
+// hidden shortly after; otherwise the caller offers the installer instead of
+// leaving the visitor on a silent page.
+export function launchVeyraChromium(link, { doc = globalThis.document, win = globalThis.window, waitMs = 1800 } = {}) {
+  return new Promise(resolve => {
+    if (!link || !doc || !win) return resolve(false);
+    let done = false;
+    const finish = value => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      win.removeEventListener("blur", onAway);
+      doc.removeEventListener("visibilitychange", onHide);
+      resolve(value);
+    };
+    const onAway = () => finish(true);
+    const onHide = () => { if (doc.hidden) finish(true); };
+    const timer = setTimeout(() => finish(false), waitMs);
+    win.addEventListener("blur", onAway);
+    doc.addEventListener("visibilitychange", onHide);
+    const frame = doc.createElement("iframe");
+    frame.style.display = "none";
+    frame.src = link;
+    doc.body.appendChild(frame);
+    setTimeout(() => frame.remove(), waitMs + 500);
+  });
+}
