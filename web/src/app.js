@@ -1470,7 +1470,7 @@ async function serverChromiumAvailable() {
 // Is a relay actually carrying this session right now? Cached briefly so a
 // page load does not ask once per challenge message.
 let relayHealth = { code: "", at: 0, connected: false, mode: "", caps: [] };
-async function relayConnectedForSession({ takeOver = true } = {}) {
+async function relayConnectedForSession({ takeOver = true, fresh = false } = {}) {
   const code = String(state.session?.relayCode || "");
   const secret = String(state.session?.relaySecret || "");
   // A session with no relay (never paired, or disconnected) must not leave the
@@ -1482,7 +1482,11 @@ async function relayConnectedForSession({ takeOver = true } = {}) {
     }
     return false;
   }
-  if (relayHealth.code === code && Date.now() - relayHealth.at < 20000) return relayHealth.connected;
+  // `fresh` is for a decision that cannot wait out the cache: the caps a relay
+  // announces can arrive a moment after the socket opens, and reading the empty
+  // list cached in that moment made a Chromium engine look incapable for the
+  // next twenty seconds — long enough for the whole page to load as a proxy.
+  if (!fresh && relayHealth.code === code && Date.now() - relayHealth.at < 20000) return relayHealth.connected;
   let connected = false;
   let mode = "";
   let caps = [];
@@ -2618,6 +2622,10 @@ function noteRelayRenderMissing() {
   if (relayRenderMissingNotice.has(key)) return;
   relayRenderMissingNotice.add(key);
   addLog("warn", "Relay Chromium is selected, but this relay cannot render pages, so they load through its proxy. Start the current relay from Settings → Veyra Relay.");
+  // The log is a drawer most people never open, and this is the one failure
+  // that makes a Chromium engine look exactly like the plain proxy: no browser
+  // starts, nothing connects, the page just appears. Say it where it is seen.
+  toast("Relay Chromium needs the relay program on your computer to be current, and this one cannot render pages yet. Pages load through its proxy until it updates.", { kind: "err", ms: 9000 });
 }
 const relayChromiumMissing = () => {
   const engine = pageEngine();
@@ -2957,9 +2965,15 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
   // exactly like the proxy the engine was chosen to replace. Only asked when
   // the relay says it can render, so a browser-less relay is still never handed
   // a page it cannot paint.
-  if (!t.relayRender && relayOnlyActive() && relayRendersPages()) {
+  if (!t.relayRender) {
     const engine = pageEngine();
-    if (engine === "relay-chromium" || engine === "relay-both") t.relayRender = true;
+    if (engine === "relay-chromium" || engine === "relay-both") {
+      // Ask the relay again before believing it cannot render: a cached status
+      // read before the relay announced its capabilities would otherwise keep a
+      // capable browser on the proxy for this whole navigation.
+      if (relayOnlyActive() && !relayRendersPages()) await relayConnectedForSession({ takeOver: false, fresh: true });
+      if (relayOnlyActive() && relayRendersPages()) t.relayRender = true;
+    }
   }
   // The selected engine promised Chromium on the visitor's computer. When the
   // relay has no browser to give, the page still loads — through the relay
