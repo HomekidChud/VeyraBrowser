@@ -109,7 +109,7 @@
   const startApplication = () => {
     if (appStarted) return;
     appStarted = true;
-    const app = document.createElement("script"); app.type = "module"; app.src = `${base}dist/app.js?v=a974611f3460dd52`; document.body.appendChild(app);
+    const app = document.createElement("script"); app.type = "module"; app.src = `${base}dist/app.js?v=fb2c15c8b3478cce`; document.body.appendChild(app);
     if (location.protocol === "https:" && "serviceWorker" in navigator) {
       const privateWindow = new URLSearchParams(location.search).get("incognito") === "1";
       if (!privateWindow) navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => {});
