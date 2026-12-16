@@ -9,6 +9,7 @@ Velocity adds a performance profile, manual background-tab parking, a command pa
 | Standard | Load immediately | Follow the usual schedule | Unchanged |
 | Balanced (default) | Load immediately | Pause scheduling while the browser window is hidden | Unchanged |
 | Boost | New background pages with no existing frame wait for selection | Pause scheduling for hidden tabs and windows. Foreground diagnostic views can still request their data. | Fewer shell effects |
+| Ultra slow | Every page loads immediately, including background pages with no existing frame | Pause scheduling for hidden tabs and windows. Foreground diagnostic views can still request their data. | Shell effects stripped for low-spec PCs |
 
 The profile is device-local. It does not change the session lifetime, Fast Proxy security policy, site compatibility logic, or search training. Server jobs that are already running do not stop merely because polling is paused. The active page, split panes, pinned tabs, streamed Chromium, YouTube embeds, and popup-related tabs cannot be manually parked. Parked pages reload rather than preserving arbitrary page state. A confirmation warns that playback or unsaved edits can be lost.
 

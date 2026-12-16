@@ -1,14 +1,15 @@
 export const PERFORMANCE_MODES = Object.freeze({
   standard: { name: "Standard", description: "Open background pages immediately and keep optional diagnostics running." },
   balanced: { name: "Balanced", description: "Open background pages normally. Pause optional diagnostics when this window is hidden." },
-  boost: { name: "Boost", description: "Defer new background pages, reduce shell effects, and pause optional diagnostics for hidden tabs." }
+  boost: { name: "Boost", description: "Defer new background pages, reduce shell effects, and pause optional diagnostics for hidden tabs." },
+  ultraSlow: { name: "Ultra slow", description: "For low-spec PCs: every page still loads, including background tabs, with shell effects stripped and optional diagnostics paused for hidden tabs." }
 });
 
 export const performanceMode = value => Object.hasOwn(PERFORMANCE_MODES, value) ? value : "balanced";
 export function diagnosticsAllowed(mode, { hidden = false, visible = false, inspecting = false, focus = false } = {}) {
   if (inspecting && !hidden) return true;
   if (focus) return false;
-  if (mode === "boost") return !hidden && visible;
+  if (mode === "boost" || mode === "ultraSlow") return !hidden && visible;
   return mode === "standard" || !hidden;
 }
 

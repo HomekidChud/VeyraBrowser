@@ -80,6 +80,11 @@
 .velocity-boost #app .ntp::before { display:none }
 .velocity-boost #app :is(.chrome,.ntp,.ntp-body,.ntp-card) { backdrop-filter:none!important }
 .velocity-boost #app :is(.tab,.tile,.ntp-card,.ntp-icon,.tab-strip) { animation:none!important;transition:none!important }
+.velocity-ultra-slow #app .ntp { background:var(--bg) }
+.velocity-ultra-slow #app .ntp::before { display:none }
+.velocity-ultra-slow #app :is(.chrome,.ntp,.ntp-body,.ntp-card) { backdrop-filter:none!important }
+.velocity-ultra-slow #app :is(.tab,.tile,.ntp-card,.ntp-icon,.tab-strip) { animation:none!important;transition:none!important }
+.velocity-ultra-slow #app :is(.chrome,.tab-strip,.ntp-card,.tile) { box-shadow:none!important }
 .velocity-dialog :focus-visible:not(input) { outline:2px solid var(--accent);outline-offset:2px }
 @media (max-width:620px) {
   .velocity-dialog { margin:8px auto auto;max-height:calc(100dvh - 16px) }
