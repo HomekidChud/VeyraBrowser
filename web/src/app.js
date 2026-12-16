@@ -632,6 +632,7 @@ function setPerformanceMode(value) {
   settings.performanceMode = mode;
   saveSettings({ refresh: false });
   document.body.classList.toggle("velocity-boost", mode === "boost");
+  document.body.classList.toggle("velocity-ultra-slow", mode === "ultraSlow");
   syncBackgroundDiagnostics();
 }
 export function closeTab(id, { silent = false } = {}) {

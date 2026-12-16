@@ -15,6 +15,10 @@ test("performance profiles pause only optional work, with a foreground diagnosti
   assert.equal(diagnosticsAllowed("standard", { hidden: true, focus: true }), false);
   assert.equal(diagnosticsAllowed("standard", { visible: true, focus: true }), false);
   assert.equal(diagnosticsAllowed("boost", { visible: false, inspecting: true, focus: true }), true);
+  assert.equal(performanceMode("ultraSlow"), "ultraSlow");
+  assert.equal(diagnosticsAllowed("ultraSlow", { visible: true }), true);
+  assert.equal(diagnosticsAllowed("ultraSlow", { hidden: true }), false);
+  assert.equal(diagnosticsAllowed("ultraSlow", { visible: false }), false);
 });
 
 test("only a settled background Fast Proxy frame without protected state can be parked", () => {

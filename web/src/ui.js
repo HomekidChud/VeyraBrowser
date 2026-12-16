@@ -56,6 +56,7 @@ export function applyTheme() {
   document.body.classList.toggle("focus-rings", !!settings.focusRings);
   document.body.classList.toggle("game-focus", !!settings.gameFocus);
   document.body.classList.toggle("velocity-boost", performanceMode(settings.performanceMode) === "boost");
+  document.body.classList.toggle("velocity-ultra-slow", performanceMode(settings.performanceMode) === "ultraSlow");
   const app = $("app"), strip = $("tabsList").parentElement;
   app.dataset.tabLayout = tabLayout(settings.tabLayout);
   app.dataset.railCompact = String(!!settings.tabRailCompact);
@@ -150,9 +151,9 @@ export const COMMANDS = [
     ["videoGuides","Video guides","guides"]].map(([id, label, section]) => ({
     id, label, group: "Quick access", keys: [], run: () => B.openInternal("settings", { section })
   })),
-  ...["standard","balanced","boost"].map(mode => ({
-    id: `profile-${mode}`, label: `Performance profile: ${mode[0].toUpperCase()}${mode.slice(1)}`, group: "Performance", keys: [],
-    run: () => { B.setPerformanceMode(mode); if (B.activeTab()?.section === "performance") B.renderActive({ push: false }); toast(`Performance profile: ${mode}`); }
+  ...[["standard", "Standard"], ["balanced", "Balanced"], ["boost", "Boost"], ["ultraSlow", "Ultra slow"]].map(([mode, label]) => ({
+    id: `profile-${mode}`, label: `Performance profile: ${label}`, group: "Performance", keys: [],
+    run: () => { B.setPerformanceMode(mode); if (B.activeTab()?.section === "performance") B.renderActive({ push: false }); toast(`Performance profile: ${label}`); }
   }))
 ];
 const commandsById = new Map(COMMANDS.map(command => [command.id, command]));
