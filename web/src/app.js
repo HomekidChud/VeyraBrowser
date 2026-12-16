@@ -2950,6 +2950,17 @@ async function loadInTab(t, url, { loadFrame = true, record = null, forceBrowser
     if (relayRendersPages()) t.relayRender = true;
     else addLog("warn", `${hostOf(url)} needs a real browser, and the relay program running on your computer cannot render pages yet — start the current relay from Settings → Veyra Relay.`);
   }
+  // The Relay Chromium engines promise every page is rendered in the visitor's
+  // own browser. Ask for that render on the navigation itself, instead of
+  // relying on the session preference alone to reach the server: a page that
+  // arrives without the request is fetched as plain relayed bytes, which looks
+  // exactly like the proxy the engine was chosen to replace. Only asked when
+  // the relay says it can render, so a browser-less relay is still never handed
+  // a page it cannot paint.
+  if (!t.relayRender && relayOnlyActive() && relayRendersPages()) {
+    const engine = pageEngine();
+    if (engine === "relay-chromium" || engine === "relay-both") t.relayRender = true;
+  }
   // The selected engine promised Chromium on the visitor's computer. When the
   // relay has no browser to give, the page still loads — through the relay
   // proxy — but the visitor is told, once per relay, instead of being left to
