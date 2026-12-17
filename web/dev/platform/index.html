@@ -437,6 +437,37 @@ app.listen(3000, "127.0.0.1");</pre>
               <p class="small muted">Invalid URL: <code>400 FETCH_URL_INVALID</code>. Invalid or oversized JSON: <code>422 FETCH_NOT_JSON</code>. Blocked or unreachable destination: <code>502 FETCH_FAILED</code>.</p>
             </div>
           </details>
+          <h3 class="ref-group">Read</h3>
+          <details class="endpoint" data-search="read page text extract agent crawl reader">
+            <summary><span class="method post">POST</span><code>/api/v1/read</code><span class="pill">api key</span><span class="ref-hint">Read a public page as text, headings and links</span></summary>
+            <div class="endpoint-body">
+              <p>Read one public page as clean text instead of raw HTML, with its headings, description and outbound links. This is the shape an assistant needs to work through pages; <a href="#endpoint-fetch">fetch</a> gives you the bytes to parse yourself. Robots rules, private-address checks and size limits match the reader, and pages that build their content with JavaScript return little or no text.</p>
+              <table class="params"><thead><tr><th>Param</th><th>Type</th><th>Description</th></tr></thead><tbody>
+                <tr><td><code>url</code></td><td>body</td><td>Required. A public http(s) URL. Private addresses are refused.</td></tr>
+                <tr><td><code>maxChars</code></td><td>body</td><td>Optional. Text limit, default 20000, capped at 200000. The response says whether it was truncated.</td></tr>
+              </tbody></table>
+              <pre class="docs">curl -s -X POST $API/api/v1/read -H <b>"authorization: Bearer $VYR_KEY"</b> \
+  -H 'content-type: application/json' -d '{"url":"https://example.com/"}'
+<span class="c">→ {"ok":true,"url":"https://example.com/","title":"Example Domain",
+   "text":"…","headings":[],"links":[],"truncated":false}</span></pre>
+              <p class="small muted">Invalid URL: <code>400 READ_URL_INVALID</code>. Private address: <code>403 SSRF_BLOCKED</code>. Robots refusal: <code>403 ROBOTS_DISALLOWED</code>. Extraction failure: <code>502 HTTP_READER_FAILED</code>.</p>
+            </div>
+          </details>
+          <details class="endpoint" data-search="read batch pages parallel agent crawl tabs bulk">
+            <summary><span class="method post">POST</span><code>/api/v1/read/batch</code><span class="pill">api key</span><span class="ref-hint">Read up to 10 pages at once</span></summary>
+            <div class="endpoint-body">
+              <p>Read several pages in one call, four at a time, which is how an assistant works through a set of links without a round trip per page. Each result is independent: one refusal or failure does not spoil the rest, and every entry carries its own <code>ok</code>, <code>code</code> and <code>error</code>.</p>
+              <table class="params"><thead><tr><th>Param</th><th>Type</th><th>Description</th></tr></thead><tbody>
+                <tr><td><code>urls</code></td><td>body</td><td>Required. Array of 1–10 public http(s) URLs. Duplicates are dropped.</td></tr>
+                <tr><td><code>maxChars</code></td><td>body</td><td>Optional. Per-page text limit, same bounds as <code>/api/v1/read</code>.</td></tr>
+              </tbody></table>
+              <pre class="docs">curl -s -X POST $API/api/v1/read/batch -H <b>"authorization: Bearer $VYR_KEY"</b> \
+  -H 'content-type: application/json' \
+  -d '{"urls":["https://example.com/","https://example.org/"]}'
+<span class="c">→ {"ok":true,"count":2,"results":[{"ok":true,"title":"Example Domain","text":"…"}, …]}</span></pre>
+              <p class="small muted">No usable URLs: <code>400 READ_URLS_REQUIRED</code>. Each result reports its own failure code.</p>
+            </div>
+          </details>
         </div>
       </section>
 
