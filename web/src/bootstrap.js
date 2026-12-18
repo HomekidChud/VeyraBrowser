@@ -7,9 +7,15 @@
   window.VEYRA_BASE = base;
   const loopbackHost = host => ["localhost", "127.0.0.1", "[::1]", "::1"].includes(String(host || "").toLowerCase());
   const loopbackUrl = url => { try { return loopbackHost(new URL(url).hostname); } catch { return false; } };
-  // Offered on the "no server answered" screen: run Veyra on this machine with
-  // relay-only egress rather than wait for a hosted instance to come back.
+  // Offered on both the "waking" and "no server answered" screens: run Veyra on
+  // this machine with relay-only egress rather than wait for a hosted instance
+  // to come back, or reload forever against one that never will.
   const PRIVATE_RELAY_GUIDE = "https://github.com/HomekidChud/VeyraRender/blob/main/docs/PRIVATE-RELAY.md";
+  // A popup blocker or a packaged WebView can refuse the new tab. Navigating in
+  // place beats a click that does nothing on a screen with no other way out.
+  const openPrivateRelayGuide = () => {
+    if (!window.open(PRIVATE_RELAY_GUIDE, "_blank", "noopener")) location.href = PRIVATE_RELAY_GUIDE;
+  };
   const readSavedSettings = () => {
     try { return JSON.parse(localStorage.getItem("veyra-settings") || "{}"); } catch { return {}; }
   };
@@ -132,6 +138,8 @@
   // with the maintenance screen and reloading every 15s threw away that wait
   // and started it again, so a normal cold start looked like an outage. Keep
   // the tab alive, say what is happening, and boot in place once /health answers.
+  // Reload now is the only recovery while this screen is up, and it goes nowhere
+  // if the server is down for good, so self-hosting is offered from here too.
   const showApiWaking = ({ allowHosted = false } = {}) => {
     document.title = "Veyra — starting";
     document.documentElement.dataset.theme = document.documentElement.dataset.theme || "dark";
@@ -145,12 +153,14 @@
     <p id="veyra-wake-message" style="color:#9aa3b2;margin:0">Veyra is starting its backend. This usually takes a few seconds and the page will continue on its own.</p>
     <div style="margin-top:18px;height:3px;border-radius:99px;background:#1d2230;overflow:hidden"><div style="height:100%;width:38%;background:#5b8cff;border-radius:99px;animation:veyra-wake 1.4s ease-in-out infinite"></div></div>
     <style>@keyframes veyra-wake{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}</style>
-    <p style="margin:16px 0 0;font-size:13px;display:flex;gap:16px;flex-wrap:wrap"><button type="button" id="veyra-wake-retry" style="background:none;border:0;color:#9bb8ff;padding:0;cursor:pointer;font:inherit">Reload now</button>${allowHosted ? `<button type="button" id="veyra-wake-hosted" style="background:none;border:0;color:#9bb8ff;padding:0;cursor:pointer;font:inherit">Use hosted Veyra instead</button>` : ""}</p>
+    <p style="margin:16px 0 0;font-size:13px;display:flex;gap:16px;flex-wrap:wrap"><button type="button" id="veyra-wake-retry" style="background:none;border:0;color:#9bb8ff;padding:0;cursor:pointer;font:inherit">Reload now</button>${allowHosted ? `<button type="button" id="veyra-wake-hosted" style="background:none;border:0;color:#9bb8ff;padding:0;cursor:pointer;font:inherit">Use hosted Veyra instead</button>` : ""}<button type="button" id="veyra-wake-private" style="background:none;border:0;color:#9bb8ff;padding:0;cursor:pointer;font:inherit">Host your own private Veyra</button></p>
+    <p style="color:#7d8798;font-size:12px;margin:14px 0 0">If the server does not come back, hosting your own private Veyra runs VeyraServer on your machine with relay-only egress.</p>
   </div>
 </main>`;
     document.body.style.cssText = "background:#0d0f13;color:#e8eaf0;font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:24px;margin:0";
     document.getElementById("veyra-wake-retry")?.addEventListener("click", () => location.reload());
     document.getElementById("veyra-wake-hosted")?.addEventListener("click", () => { chooseHostedServer(); location.reload(); });
+    document.getElementById("veyra-wake-private")?.addEventListener("click", openPrivateRelayGuide);
     setTimeout(() => {
       const message = document.getElementById("veyra-wake-message");
       if (message) message.textContent = "The server is still starting. Larger instances can take up to a minute; this page will continue by itself.";
@@ -192,11 +202,7 @@
     document.body.style.cssText = "background:#0d0f13;color:#e8eaf0;font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:24px;margin:0";
     document.getElementById("veyra-api-retry")?.addEventListener("click", () => location.reload());
     document.getElementById("veyra-api-hosted")?.addEventListener("click", () => { chooseHostedServer(); location.reload(); });
-    document.getElementById("veyra-api-private")?.addEventListener("click", () => {
-      // A popup blocker or a packaged WebView can refuse the new tab. Navigate
-      // instead of leaving the click doing nothing on a screen with no other way out.
-      if (!window.open(PRIVATE_RELAY_GUIDE, "_blank", "noopener")) location.href = PRIVATE_RELAY_GUIDE;
-    });
+    document.getElementById("veyra-api-private")?.addEventListener("click", openPrivateRelayGuide);
   };
   // Resolve config/boot.json against the app root, not the current route:
   // deep links like /web/browse/ would otherwise request

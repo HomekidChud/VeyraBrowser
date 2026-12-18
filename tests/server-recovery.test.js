@@ -33,6 +33,24 @@ assert.match(bootstrap, /showApiUnavailable\(\{ api: config\.primary, mode: save
 assert.match(bootstrap, /localOnly/, "a loopback server is not waited on for 90 seconds");
 assert.match(bootstrap, /Use hosted Veyra instead/, "the waking screen can be left for hosted Veyra");
 
+// 2b. Both waiting screens can be left for a self-hosted Veyra. Reload now is
+// no use when the server is down for good, so the escape is on the waking
+// screen too, and it still survives a refused new tab.
+const waking = bootstrap.slice(
+  bootstrap.indexOf("const showApiWaking"),
+  bootstrap.indexOf("const showApiUnavailable")
+);
+assert.ok(waking.length > 500, "the waking screen exists");
+assert.match(waking, /veyra-wake-private/, "the waking screen offers self-hosting");
+assert.match(waking, /openPrivateRelayGuide/, "it opens the self-hosting guide");
+assert.match(unavailable, /openPrivateRelayGuide/, "the no-answer screen uses the same opener");
+const guideOpener = bootstrap.slice(
+  bootstrap.indexOf("const openPrivateRelayGuide"),
+  bootstrap.indexOf("const readSavedSettings")
+);
+assert.match(guideOpener, /window\.open\(PRIVATE_RELAY_GUIDE/, "the guide opens in a new tab");
+assert.match(guideOpener, /location\.href = PRIVATE_RELAY_GUIDE/, "a refused new tab navigates in place instead");
+
 // 3. Settings: the choice is a draft until Apply, and Apply checks the server.
 assert.match(settings, /const SERVER_KEYS = \[/, "the server fields are grouped");
 assert.match(settings, /let serverDraft = null/, "an unapplied choice is a draft");
