@@ -23,6 +23,143 @@
     const mode = readSavedSettings().serverMode;
     return mode === "local" || mode === "custom" ? mode : "automatic";
   };
+  // Both waiting screens lead here: the visitor runs their own VeyraServer, and
+  // this turns that into a connection instead of a list of steps. It writes only
+  // what the app already reads — the saved server choice, and the `#relay=`
+  // pairing fragment the relay's own link uses — so nothing needs a rebuilt app
+  // bundle. The relay carries browsing from the visitor's machine; the server is
+  // still the thing being pointed at, which is why both fields are here.
+  const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/i;
+  const normalizeOwnServer = raw => {
+    let value = String(raw || "").trim();
+    if (!value) return null;
+    // A bare "localhost:10000" parses as a scheme, so add one first: loopback
+    // defaults to http, anything else to https, matching what Settings accepts.
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+      const bare = value.replace(/^\/\//, "");
+      const loop = /^(localhost|127\.0\.0\.1|\[::1\]|::1)(?::|\/|$)/i.test(bare);
+      value = `${loop ? "http" : "https"}://${bare}`;
+    }
+    try {
+      const url = new URL(value);
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) return null;
+      if (url.protocol === "http:" && !LOOPBACK.test(url.hostname)) return null;
+      return { url: url.href.replace(/\/$/, ""), local: LOOPBACK.test(url.hostname) };
+    } catch { return null; }
+  };
+  const ownServerDefault = () => {
+    const saved = readSavedSettings();
+    const mode = saved.serverMode;
+    if (mode === "local") return String(saved.localServerUrl || "http://localhost:10000");
+    if (mode === "custom") return String(saved.customServerUrl || "");
+    return "http://localhost:10000";
+  };
+  const useOwnServer = server => {
+    try {
+      const saved = readSavedSettings();
+      saved.serverMode = server.local ? "local" : "custom";
+      saved[server.local ? "localServerUrl" : "customServerUrl"] = server.url;
+      saved[server.local ? "localBrowserUrl" : "customBrowserUrl"] = server.url;
+      localStorage.setItem("veyra-settings", JSON.stringify(saved));
+    } catch { return false; }
+    // A pinned endpoint or pool would answer instead of the server just chosen.
+    try {
+      localStorage.removeItem("veyra-api-endpoint");
+      localStorage.removeItem("veyra-api-failover-at");
+    } catch {}
+    try {
+      const pool = JSON.parse(localStorage.getItem("veyra-server-pool") || "null");
+      if (pool && typeof pool === "object") {
+        pool.mode = "auto"; pool.pinned = "";
+        localStorage.setItem("veyra-server-pool", JSON.stringify(pool));
+      }
+    } catch {}
+    return true;
+  };
+  // The relay prints `<server>/relay#code=…&secret=…`; the app pairs from
+  // `#relay=<code>&secret=…`. Accept either, plus the bare query, so the link can
+  // be pasted exactly as it appears. Same shapes the app itself validates.
+  const RELAY_CODE = /^[A-Za-z0-9_-]{12,64}$/;
+  const relayPairingFrom = raw => {
+    const value = String(raw || "").trim();
+    if (!value) return null;
+    // The credentials can arrive as a link with a fragment, a link with a query,
+    // or the bare pair pasted out of one. Read whichever is present rather than
+    // guessing from the first separator found.
+    let source = "";
+    if (value.includes("#")) source = value.slice(value.indexOf("#") + 1);
+    else if (value.includes("=")) source = value.slice(value.indexOf("?") >= 0 ? value.indexOf("?") + 1 : 0);
+    let params = null;
+    try { params = source ? new URLSearchParams(source) : null; } catch { params = null; }
+    const code = String(params?.get("code") || params?.get("relay") || "").trim();
+    const secret = String(params?.get("secret") || "").trim();
+    if (!RELAY_CODE.test(code) || secret.length < 16) return null;
+    return { code, secret };
+  };
+  // The panel both waiting screens open. Each half is a real connection: the
+  // server field saves the same choice Settings would, and the relay field hands
+  // the app the pairing fragment its own share links use. Neither needs a rebuilt
+  // bundle, because both write what the app already reads on boot.
+  const showPrivateConnect = () => {
+    document.title = "Veyra — use your own server";
+    document.documentElement.dataset.theme = document.documentElement.dataset.theme || "dark";
+    document.body.className = "";
+    const linkStyle = "background:none;border:0;color:#9bb8ff;padding:0;cursor:pointer;font:inherit";
+    const fieldStyle = "flex:1 1 220px;min-width:0;background:#0d0f13;border:1px solid #2b3040;border-radius:8px;color:#e8eaf0;font:inherit;font-size:14px;padding:9px 11px";
+    const actionStyle = "background:#5b8cff;border:0;border-radius:8px;color:#0b1020;font:inherit;font-size:14px;font-weight:600;padding:9px 14px;cursor:pointer";
+    const hintStyle = "color:#7d8798;font-size:12px;margin:8px 0 0";
+    document.body.innerHTML = `
+<main style="width:100%;max-width:520px;margin:10vh auto;padding:0 24px">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:26px"><svg width="30" height="30" viewBox="0 0 32 32" fill="none"><path d="M7 8.5l9 16 9-16" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="8.5" r="2.4" fill="#5b8cff"/></svg><b style="font-size:20px;letter-spacing:.5px">Veyra</b></div>
+  <div style="background:#14171d;border:1px solid #232732;border-radius:14px;padding:26px">
+    <span style="display:inline-block;background:rgba(91,140,255,.12);color:#9bb8ff;border:1px solid rgba(91,140,255,.35);font-size:12px;font-weight:600;padding:4px 10px;border-radius:99px;margin-bottom:14px">Private</span>
+    <h1 style="font-size:22px;margin:0 0 8px">Use your own Veyra</h1>
+    <p style="color:#9aa3b2;margin:0 0 20px">Point Veyra at a VeyraServer you run, then pair the relay that carries the browsing from your own connection.</p>
+    <form id="veyra-own-server" novalidate>
+      <label for="veyra-own-server-url" style="display:block;font-size:13px;color:#c7cdd8;margin-bottom:6px">Your server</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="veyra-own-server-url" type="text" inputmode="url" spellcheck="false" autocomplete="off" placeholder="http://localhost:10000" style="${fieldStyle}" />
+        <button type="submit" style="${actionStyle}">Connect</button>
+      </div>
+      <p style="${hintStyle}">localhost for a server on this computer; an https address for a Render deployment.</p>
+    </form>
+    <form id="veyra-own-relay" novalidate style="margin-top:20px">
+      <label for="veyra-own-relay-link" style="display:block;font-size:13px;color:#c7cdd8;margin-bottom:6px">Relay pairing link</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="veyra-own-relay-link" type="text" spellcheck="false" autocomplete="off" placeholder="http://localhost:10000/relay#code=…&amp;secret=…" style="${fieldStyle}" />
+        <button type="submit" style="${actionStyle}">Pair relay</button>
+      </div>
+      <p style="${hintStyle}">The relay prints this link when it starts. It pairs the session signed in to the server above.</p>
+    </form>
+    <p id="veyra-own-status" role="status" aria-live="polite" style="color:#ffb4a8;font-size:13px;margin:16px 0 0"></p>
+    <p style="margin:18px 0 0;font-size:13px;display:flex;gap:16px;flex-wrap:wrap"><button type="button" id="veyra-own-guide" style="${linkStyle}">Setup guide</button><button type="button" id="veyra-own-back" style="${linkStyle}">Back</button></p>
+  </div>
+</main>`;
+    document.body.style.cssText = "background:#0d0f13;color:#e8eaf0;font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:24px;margin:0";
+    const status = text => { const el = document.getElementById("veyra-own-status"); if (el) el.textContent = text; };
+    const serverInput = document.getElementById("veyra-own-server-url");
+    if (serverInput && !serverInput.value) serverInput.value = ownServerDefault();
+    document.getElementById("veyra-own-server")?.addEventListener("submit", event => {
+      event.preventDefault();
+      const server = normalizeOwnServer(serverInput?.value);
+      if (!server) { status("Enter an http://localhost address, or an https address for a server elsewhere."); return; }
+      if (!useOwnServer(server)) { status("This browser would not let Veyra save the server choice."); return; }
+      status("Connecting to your server…");
+      location.reload();
+    });
+    document.getElementById("veyra-own-relay")?.addEventListener("submit", event => {
+      event.preventDefault();
+      const pairing = relayPairingFrom(document.getElementById("veyra-own-relay-link")?.value);
+      if (!pairing) { status("That does not look like a relay pairing link. It carries a code and a secret, like …/relay#code=…&secret=…."); return; }
+      // A hash-only change does not reload, and the app still has to boot to read
+      // the pairing, so set the fragment and reload rather than navigate.
+      status("Pairing your relay…");
+      try { location.hash = `relay=${encodeURIComponent(pairing.code)}&secret=${encodeURIComponent(pairing.secret)}`; } catch {}
+      location.reload();
+    });
+    document.getElementById("veyra-own-guide")?.addEventListener("click", openPrivateRelayGuide);
+    document.getElementById("veyra-own-back")?.addEventListener("click", () => location.reload());
+  };
   const bootParam = name => {
     try {
       const params = new URLSearchParams(location.search);
@@ -160,7 +297,7 @@
     document.body.style.cssText = "background:#0d0f13;color:#e8eaf0;font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:24px;margin:0";
     document.getElementById("veyra-wake-retry")?.addEventListener("click", () => location.reload());
     document.getElementById("veyra-wake-hosted")?.addEventListener("click", () => { chooseHostedServer(); location.reload(); });
-    document.getElementById("veyra-wake-private")?.addEventListener("click", openPrivateRelayGuide);
+    document.getElementById("veyra-wake-private")?.addEventListener("click", showPrivateConnect);
     setTimeout(() => {
       const message = document.getElementById("veyra-wake-message");
       if (message) message.textContent = "The server is still starting. Larger instances can take up to a minute; this page will continue by itself.";
@@ -202,7 +339,7 @@
     document.body.style.cssText = "background:#0d0f13;color:#e8eaf0;font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:24px;margin:0";
     document.getElementById("veyra-api-retry")?.addEventListener("click", () => location.reload());
     document.getElementById("veyra-api-hosted")?.addEventListener("click", () => { chooseHostedServer(); location.reload(); });
-    document.getElementById("veyra-api-private")?.addEventListener("click", openPrivateRelayGuide);
+    document.getElementById("veyra-api-private")?.addEventListener("click", showPrivateConnect);
   };
   // Resolve config/boot.json against the app root, not the current route:
   // deep links like /web/browse/ would otherwise request

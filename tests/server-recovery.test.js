@@ -35,21 +35,56 @@ assert.match(bootstrap, /Use hosted Veyra instead/, "the waking screen can be le
 
 // 2b. Both waiting screens can be left for a self-hosted Veyra. Reload now is
 // no use when the server is down for good, so the escape is on the waking
-// screen too, and it still survives a refused new tab.
+// screen too, and it opens a panel that actually connects rather than a page
+// of steps.
 const waking = bootstrap.slice(
   bootstrap.indexOf("const showApiWaking"),
   bootstrap.indexOf("const showApiUnavailable")
 );
 assert.ok(waking.length > 500, "the waking screen exists");
 assert.match(waking, /veyra-wake-private/, "the waking screen offers self-hosting");
-assert.match(waking, /openPrivateRelayGuide/, "it opens the self-hosting guide");
-assert.match(unavailable, /openPrivateRelayGuide/, "the no-answer screen uses the same opener");
+assert.match(waking, /showPrivateConnect/, "it opens the connect panel");
+assert.match(unavailable, /showPrivateConnect/, "the no-answer screen opens the same panel");
+
+const panel = bootstrap.slice(
+  bootstrap.indexOf("const showPrivateConnect"),
+  bootstrap.indexOf("const bootParam")
+);
+assert.ok(panel.length > 1000, "the connect panel exists");
+assert.match(panel, /veyra-own-server-url/, "the panel takes a server address");
+assert.match(panel, /useOwnServer/, "connecting saves the server choice");
+assert.match(panel, /serverInput\.value = ownServerDefault/, "the saved server fills the field, not the markup");
+assert.match(panel, /veyra-own-relay-link/, "the panel takes a relay pairing link");
+assert.match(panel, /relayPairingFrom/, "the pairing link is parsed rather than pasted through");
+assert.match(panel, /location\.hash = `relay=/, "pairing hands the app its #relay= fragment");
+assert.match(panel, /location\.reload\(\)/, "the app boots after connecting or pairing");
+assert.match(panel, /openPrivateRelayGuide/, "the setup guide is still reachable from the panel");
+
 const guideOpener = bootstrap.slice(
   bootstrap.indexOf("const openPrivateRelayGuide"),
   bootstrap.indexOf("const readSavedSettings")
 );
 assert.match(guideOpener, /window\.open\(PRIVATE_RELAY_GUIDE/, "the guide opens in a new tab");
 assert.match(guideOpener, /location\.href = PRIVATE_RELAY_GUIDE/, "a refused new tab navigates in place instead");
+
+// The server field must accept what Settings accepts, and nothing it would
+// refuse: plain http only on loopback, https elsewhere.
+const ownServer = bootstrap.slice(
+  bootstrap.indexOf("const normalizeOwnServer"),
+  bootstrap.indexOf("const ownServerDefault")
+);
+assert.match(ownServer, /protocol === "http:" && !LOOPBACK/, "plain http is loopback only");
+assert.match(ownServer, /url\.username \|\| url\.password/, "credentials in the address are refused");
+assert.match(ownServer, /return \{ url: url\.href\.replace/, "the saved address is the normalised origin");
+
+const saveOwnServer = bootstrap.slice(
+  bootstrap.indexOf("const useOwnServer"),
+  bootstrap.indexOf("const RELAY_CODE")
+);
+assert.match(saveOwnServer, /localStorage\.setItem\("veyra-settings"/, "the choice lands in the settings the app reads");
+assert.match(saveOwnServer, /serverMode = server\.local \? "local" : "custom"/, "a loopback server is saved as local, anything else as custom");
+assert.match(saveOwnServer, /removeItem\("veyra-api-endpoint"\)/, "a stale pinned endpoint cannot answer instead");
+assert.match(saveOwnServer, /pool\.pinned = ""/, "a pinned pool is released too");
 
 // 3. Settings: the choice is a draft until Apply, and Apply checks the server.
 assert.match(settings, /const SERVER_KEYS = \[/, "the server fields are grouped");
