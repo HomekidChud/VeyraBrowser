@@ -58,7 +58,7 @@ import { mountTikTokPlayer, resolveSharedTikTokPost, tiktokTarget, tiktokPlayerP
 import { DIRECT_SITE_NOTICE, SLOW_PROXY_NOTICE, originalSiteUrl, proxyStatusNotice, siteLoadErrorMarkup } from "./site-recovery.js?v=4";
 import { describeError, errorReportText, normalizeErrorCode } from "./error-codes.js?v=2";
 import { isXnxxVideoPage } from "./video-routing.js?v=1";
-import { veyraChromiumLink, launchVeyraChromium } from "./relay-command.js?v=7";
+import { veyraChromiumLink, launchVeyraChromium, relayServerFlag } from "./relay-command.js?v=7";
 import { canRecoverExpiredBrowserLane } from "./browser-lane-recovery.js?v=1";
 import { keepProxyWithRelay, browserLaneAllowed, relayRenderDecision } from "./relay-escalation.js?v=3";
 import { engineLabel } from "./engine-label.js?v=1";
@@ -3270,7 +3270,7 @@ function showSiteRecovery(t = activeTab(), reason = "") {
 function relayCommand() {
   const code = String(state.session?.relayCode || "");
   const secret = String(state.session?.relaySecret || "");
-  return code && secret ? `. Veyra Relay fetches it from your connection instead — run "node veyra-relay.js --code ${code} --secret ${secret}" on your computer` : "";
+  return code && secret ? `. Veyra Relay fetches it from your connection instead — run "node veyra-relay.js --code ${code} --secret ${secret}${relayServerFlag(API)}" on your computer` : "";
 }
 function renderError(t, kind, error, { offerDirect = true } = {}) {
   t.view = "page"; t.loading = false;
@@ -3289,7 +3289,7 @@ function renderError(t, kind, error, { offerDirect = true } = {}) {
   const relayCode = String(state.session?.relayCode || "");
   const relaySecret = String(state.session?.relaySecret || "");
   if (relayCode && relaySecret && /SITE_BLOCKED|SECURITY_CHECK|FORBIDDEN|RATE_LIMITED/.test(String(record.code || ""))) {
-    record.hint = [record.hint, `Or run Veyra Relay on your own computer so this site is fetched from your connection: node veyra-relay.js --code ${relayCode} --secret ${relaySecret}`].filter(Boolean).join(" ");
+    record.hint = [record.hint, `Or run Veyra Relay on your own computer so this site is fetched from your connection: node veyra-relay.js --code ${relayCode} --secret ${relaySecret}${relayServerFlag(API)}`].filter(Boolean).join(" ");
   }
   t.errorCode = record.code;
   t.errorReport = errorReportText(record, { app: `Veyra ${VERSION}` });

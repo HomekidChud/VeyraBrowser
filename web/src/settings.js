@@ -541,7 +541,7 @@ async function act(a, el) {
     case "copyApi": return copyText(API);
     case "copyRelayCommand": {
       const session = B.state.session;
-      const command = relayCommand({ code: session?.relayCode, secret: session?.relaySecret });
+      const command = relayCommand({ code: session?.relayCode, secret: session?.relaySecret, server: API });
       if (!command) return toast("Start a new session for a relay command", { kind: "err" });
       return copyText(command);
     }
@@ -609,7 +609,7 @@ async function act(a, el) {
     }
     case "copyRelayCommandWindows": {
       const session = B.state.session;
-      const command = relayCommand({ code: session?.relayCode, secret: session?.relaySecret, platform: "win" });
+      const command = relayCommand({ code: session?.relayCode, secret: session?.relaySecret, platform: "win", server: API });
       if (!command) return toast("Start a new session for a relay command", { kind: "err" });
       return copyText(command);
     }
@@ -626,7 +626,7 @@ async function act(a, el) {
     }
     case "copyRelayCommandTermux": {
       const session = B.state.session;
-      const command = relayCommand({ code: session?.relayCode, secret: session?.relaySecret, platform: "termux" });
+      const command = relayCommand({ code: session?.relayCode, secret: session?.relaySecret, platform: "termux", server: API });
       if (!command) return toast("Start a new session for a relay command", { kind: "err" });
       return copyText(command);
     }
@@ -976,7 +976,7 @@ async function renderRelayCard() {
       : `<p class="muted small">No relay is paired with this browser yet. Install the app below and pair it once, or start a session and copy the one-line command.</p>${relayAppCard()}`;
     return;
   }
-  const command = relayCommand(creds);
+  const command = relayCommand({ ...creds, server: API });
   if (!command) {
     el.innerHTML = `<p class="muted small">This session has no usable relay credentials. Reload the page, or sign in for a permanent relay.</p>`;
     return;
