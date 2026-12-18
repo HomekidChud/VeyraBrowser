@@ -1,5 +1,5 @@
-const CACHE = "veyra-browser-shell-8318cfd49ab32755";
-const SHELL = ["./","./index.html","./browse/","./manifest.webmanifest","./src/bootstrap.js?v=adc8fe846c27d0a5","./dist/app.js?v=8f7913bfd97e538e","./dist/app.css?v=b603c27923b98bd6"];
+const CACHE = "veyra-browser-shell-b7625c7891adb272";
+const SHELL = ["./","./index.html","./browse/","./manifest.webmanifest","./src/bootstrap.js?v=967e9f78097361e9","./dist/app.js?v=8f7913bfd97e538e","./dist/app.css?v=b603c27923b98bd6"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
