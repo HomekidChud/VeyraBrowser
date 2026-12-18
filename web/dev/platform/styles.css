@@ -37,6 +37,12 @@ p { margin: 8px 0; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; }
 .brand svg { flex: none; }
 .account { display: flex; align-items: center; gap: 10px; color: var(--text-2); font-size: 13px; }
+/* Which server the page is talking to: the local one when it answered, else the hosted one. */
+.api-target { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); font: 600 11px/1.4 var(--font-mono); letter-spacing: .04em; white-space: nowrap; }
+.api-target::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.api-target.local { border-color: rgba(95, 211, 154, .45); color: var(--text); }
+.api-target.local::before { background: #5fd39a; }
+@media (max-width: 620px) { .api-target { display: none; } }
 
 .tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); margin: 0 0 20px; }
 .tab { appearance: none; background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); padding: 11px 14px; font: inherit; font-size: 13px; font-weight: 650; white-space: nowrap; cursor: pointer; }

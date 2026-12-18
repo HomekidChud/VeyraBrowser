@@ -4,15 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="veyra-api" content="https://veyraserver-xscy.onrender.com">
+  <!-- A Veyra server on this machine is preferred when it answers; the meta above is the fallback. -->
+  <meta name="veyra-local-api" content="http://127.0.0.1:10000">
   <meta name="veyra-browser-api" content="https://veyra-browser-lane.onrender.com">
   <link rel="preconnect" href="https://veyraserver-xscy.onrender.com" crossorigin>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; img-src 'self' data:; connect-src 'self' https://veyraserver-xscy.onrender.com https://*.onrender.com https://*.fly.dev https://*.up.railway.app https://*.railway.app https://*.koyeb.app https://*.zeabur.app https://*.manus.computer https://*.workers.dev https://api.veyra.dev; font-src 'self' https://fonts.gstatic.com">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; img-src 'self' data:; connect-src 'self' http://127.0.0.1:10000 http://localhost:10000 https://veyraserver-xscy.onrender.com https://*.onrender.com https://*.fly.dev https://*.up.railway.app https://*.railway.app https://*.koyeb.app https://*.zeabur.app https://*.manus.computer https://*.workers.dev https://api.veyra.dev; font-src 'self' https://fonts.gstatic.com">
   <meta name="description" content="Fetch webpages, search the Veyra index, and track request usage with the Veyra API.">
   <title>Veyra Developer Platform</title>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
-  <link rel="stylesheet" href="./styles.css?v=4">
-  <script type="module" src="./app.js?v=4"></script>
+  <link rel="stylesheet" href="./styles.css?v=5">
+  <script type="module" src="./app.js?v=5"></script>
 </head>
 <body>
   <!-- Sign-in: reuses the Veyra account session token (same origin as the main app). -->
@@ -23,6 +25,7 @@
         <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 8.5l9 16 9-16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25" cy="8.5" r="2.4" fill="var(--accent)"/></svg>
         <span>Veyra <span class="brand-section">Developers</span></span>
       </a>
+      <div class="api-target" id="apiTarget" hidden></div>
       <div class="account" id="accountControls" hidden>
         <span id="accountEmail" class="mono"></span>
         <button class="btn" id="signOutButton" type="button">Sign out</button>

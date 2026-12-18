@@ -1,6 +1,36 @@
 "use strict";
 
-const API = (document.querySelector('meta[name="veyra-api"]')?.content || "https://veyraserver-xscy.onrender.com").replace(/\/$/, "");
+/* ---------- which server the page talks to ----------
+   The page is published on GitHub Pages, but the API it manages is usually the
+   copy running on this machine. An explicit ?api= wins, then a local Veyra
+   server on its default port, then the host named in the meta tag. The probe is
+   the public status route, so it needs no key, and it finishes before the portal
+   starts, which means every later request already has the right base. */
+const HOSTED_API = (document.querySelector('meta[name="veyra-api"]')?.content || "https://veyraserver-xscy.onrender.com").replace(/\/$/, "");
+const LOCAL_API = (document.querySelector('meta[name="veyra-local-api"]')?.content || "http://127.0.0.1:10000").replace(/\/$/, "");
+const API_OVERRIDE = (() => {
+  try { return new URLSearchParams(location.search).get("api") || ""; } catch { return ""; }
+})();
+const LOCAL_CANDIDATES = [...new Set([LOCAL_API, LOCAL_API.replace("127.0.0.1", "localhost"),
+  ...(["127.0.0.1", "localhost"].includes(location.hostname) ? [location.origin] : [])])];
+
+async function apiReachable(base) {
+  try {
+    const r = await fetch(`${base}/api/v1/status`, { cache: "no-store", signal: AbortSignal.timeout(900) });
+    return r.ok;
+  } catch { return false; }
+}
+
+async function resolveApi() {
+  if (API_OVERRIDE) return API_OVERRIDE.replace(/\/$/, "");
+  const probes = await Promise.all(LOCAL_CANDIDATES.map(async base => ({ base, ok: await apiReachable(base) })));
+  const local = probes.find(probe => probe.ok);
+  return local ? local.base : HOSTED_API;
+}
+
+const API = await resolveApi();
+const IS_LOCAL = LOCAL_CANDIDATES.includes(API);
+const IS_HOSTED = API === HOSTED_API;
 const $ = id => document.getElementById(id);
 
 class ApiError extends Error {
@@ -86,7 +116,19 @@ function route() {
    reference UI, which read the V1_ENDPOINTS catalog declared further down —
    calling it before those const declarations are evaluated throws a
    temporal-dead-zone ReferenceError and leaves the portal on "Loading…". */
+function markApiTarget() {
+  const el = $("apiTarget");
+  if (!el) return;
+  el.hidden = false;
+  el.textContent = IS_LOCAL ? "Local server" : IS_HOSTED ? "Hosted server" : "Custom server";
+  el.classList.toggle("local", IS_LOCAL);
+  el.title = IS_LOCAL
+    ? `Using the Veyra server at ${API}`
+    : `Using ${API}. Run Veyra on this machine to use your own server instead.`;
+}
+
 async function boot() {
+  markApiTarget();
   wireEvents();
   route();
   if (authToken) {
