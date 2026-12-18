@@ -7,6 +7,9 @@
   window.VEYRA_BASE = base;
   const loopbackHost = host => ["localhost", "127.0.0.1", "[::1]", "::1"].includes(String(host || "").toLowerCase());
   const loopbackUrl = url => { try { return loopbackHost(new URL(url).hostname); } catch { return false; } };
+  // Offered on the "no server answered" screen: run Veyra on this machine with
+  // relay-only egress rather than wait for a hosted instance to come back.
+  const PRIVATE_RELAY_GUIDE = "https://github.com/HomekidChud/VeyraRender/blob/main/docs/PRIVATE-RELAY.md";
   const readSavedSettings = () => {
     try { return JSON.parse(localStorage.getItem("veyra-settings") || "{}"); } catch { return {}; }
   };
@@ -180,13 +183,18 @@
     <div style="display:flex;gap:10px;flex-wrap:wrap">
       <button type="button" id="veyra-api-retry">Try again</button>
       <button type="button" id="veyra-api-hosted">Use hosted Veyra</button>
+      <button type="button" id="veyra-api-private">Host your own private Veyra</button>
     </div>
+    <p style="color:#7d8798;font-size:12px;margin:14px 0 0">Hosting it yourself runs VeyraServer on your own machine with relay-only egress, so browsing leaves from your connection instead of a hosted address.</p>
     <p style="color:#7d8798;font-size:12px;margin:16px 0 0">Using your own server and it is running? Check the address and port in Settings → System, and that the server allows this site's origin. You can also add <code style="color:#9bb8ff">?server=hosted</code> to the address to come back here at any time.</p>
   </div>
 </main>`;
     document.body.style.cssText = "background:#0d0f13;color:#e8eaf0;font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:24px;margin:0";
     document.getElementById("veyra-api-retry")?.addEventListener("click", () => location.reload());
     document.getElementById("veyra-api-hosted")?.addEventListener("click", () => { chooseHostedServer(); location.reload(); });
+    document.getElementById("veyra-api-private")?.addEventListener("click", () => {
+      window.open(PRIVATE_RELAY_GUIDE, "_blank", "noopener");
+    });
   };
   // Resolve config/boot.json against the app root, not the current route:
   // deep links like /web/browse/ would otherwise request
