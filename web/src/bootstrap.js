@@ -193,7 +193,9 @@
     document.getElementById("veyra-api-retry")?.addEventListener("click", () => location.reload());
     document.getElementById("veyra-api-hosted")?.addEventListener("click", () => { chooseHostedServer(); location.reload(); });
     document.getElementById("veyra-api-private")?.addEventListener("click", () => {
-      window.open(PRIVATE_RELAY_GUIDE, "_blank", "noopener");
+      // A popup blocker or a packaged WebView can refuse the new tab. Navigate
+      // instead of leaving the click doing nothing on a screen with no other way out.
+      if (!window.open(PRIVATE_RELAY_GUIDE, "_blank", "noopener")) location.href = PRIVATE_RELAY_GUIDE;
     });
   };
   // Resolve config/boot.json against the app root, not the current route:
