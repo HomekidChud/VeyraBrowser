@@ -267,7 +267,7 @@ function renderOverview() {
   $("metricRequestsTotal").textContent = keys.reduce((n, k) => n + (k.usage?.requests || 0), 0);
 
   $("accountEmail").textContent = readAuth()?.user?.email || "";
-  const plan = o.owner ? "owner" : (o.billing?.status === "configured" ? "developer" : "setup");
+  const plan = o.owner ? "owner" : (["configured", "not_required"].includes(o.billing?.status) ? "developer" : "setup");
   $("planPill").textContent = o.owner ? "Owner" : "Developer";
   $("planPill").className = "pill " + (o.owner ? "ok" : plan === "developer" ? "ok" : "warn");
   $("accountDetails").innerHTML =
@@ -279,9 +279,11 @@ function renderOverview() {
     ? "Owners and administrators build for free — no billing profile needed."
     : b.status === "configured"
       ? `Billing profile configured (${esc(b.billingEmail || "")}${b.company ? ` · ${esc(b.company)}` : ""}). No payment method is collected during beta.`
-      : "A billing profile is required before you can create API keys on the Developer plan.";
+      : b.status === "not_required"
+        ? "No billing profile or payment is needed on a server running on this machine — create keys straight away."
+        : "A billing profile is required before you can create API keys on the Developer plan.";
   const form = $("billingForm");
-  form.hidden = o.owner || b.status === "configured";
+  form.hidden = o.owner || ["configured", "not_required"].includes(b.status);
   if (!form.hidden) $("billingEmail").value = readAuth()?.user?.email || "";
 }
 
