@@ -30,6 +30,21 @@ export const RELAY_APP_MAC_INTEL_URL = "https://github.com/HomekidChud/VeyraServ
 export const RELAY_APP_MAC_INSTALL_COMMAND = "curl -fsSL https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-macos-latest/install-mac.sh | bash";
 export const RELAY_APP_ANDROID_URL = "https://github.com/HomekidChud/VeyraServer/releases/download/relay-app-android-latest/Veyra-Android.apk";
 
+// The relay polls whichever server its command names, and the script falls back
+// to the hosted one. A visitor running their own VeyraServer therefore got a
+// command that paired nothing: it asked the hosted server about a code that
+// server had never issued. Name the origin the app is actually talking to.
+const DEFAULT_SERVER = "https://veyraserver-xscy.onrender.com";
+export function relayServerFlag(server) {
+  try {
+    const u = new URL(String(server || ""));
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.search || u.hash) return "";
+    const origin = u.origin;
+    if (!origin || origin === DEFAULT_SERVER) return "";
+    return ` --server ${origin}`;
+  } catch { return ""; }
+}
+
 const CREDENTIAL = /^[A-Za-z0-9_-]{8,80}$/;
 const MASK = "•";
 
@@ -38,25 +53,26 @@ export function relayCredential(value) {
   return CREDENTIAL.test(text) ? text : "";
 }
 
-export function relayCommand({ code, secret, scriptUrl = RELAY_SCRIPT_URL, platform = "unix" } = {}) {
+export function relayCommand({ code, secret, scriptUrl = RELAY_SCRIPT_URL, platform = "unix", server = "" } = {}) {
   const safeCode = relayCredential(code);
   const safeSecret = relayCredential(secret);
   if (!safeCode || !safeSecret) return "";
+  const serverFlag = relayServerFlag(server);
   if (platform === "win") {
     // curl.exe only ships with recent Windows builds and is not guaranteed to be
     // on PATH, so a Windows visitor who copied this hit "curl is not recognized".
     // PowerShell is present on every supported Windows, and its built-in
     // downloader needs nothing installed. Quoting stays simple because the URL
     // has no single quote and the credentials are base64url.
-    return `powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing '${scriptUrl}' -OutFile veyra-relay.js; node veyra-relay.js --code ${safeCode} --secret ${safeSecret}"`;
+    return `powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing '${scriptUrl}' -OutFile veyra-relay.js; node veyra-relay.js --code ${safeCode} --secret ${safeSecret}${serverFlag}"`;
   }
   // Termux is the only shell an Android phone offers, and it starts without
   // Node. The script holds its own wake lock, so nothing else is needed; the
   // saved copy means a second run does not download it again.
   if (platform === "termux") {
-    return `command -v node >/dev/null || pkg install -y nodejs; curl -fsSL ${scriptUrl} -o ~/veyra-relay.js && node ~/veyra-relay.js --code ${safeCode} --secret ${safeSecret}`;
+    return `command -v node >/dev/null || pkg install -y nodejs; curl -fsSL ${scriptUrl} -o ~/veyra-relay.js && node ~/veyra-relay.js --code ${safeCode} --secret ${safeSecret}${serverFlag}`;
   }
-  return `curl -fsSL ${scriptUrl} | node - --code ${safeCode} --secret ${safeSecret}`;
+  return `curl -fsSL ${scriptUrl} | node - --code ${safeCode} --secret ${safeSecret}${serverFlag}`;
 }
 
 // Settings shows the command with the secret masked so a screenshot of the

@@ -33,6 +33,19 @@ assert.equal(relayCommand({ code: `${code}; rm -rf ~`, secret }), "", "credentia
 assert.equal(relayCommand({ code: "short", secret }), "", "implausible codes are refused");
 assert.equal(relayCommand({ code, secret: "has space" }), "", "a secret with a space never reaches the shell");
 
+// A visitor running their own VeyraServer gets a command that names it. Without
+// the server flag the relay falls back to the hosted one, which never issued
+// this code, so it pairs nothing and the search card has nothing to offer.
+const local = relayCommand({ code, secret, server: "http://127.0.0.1:10000" });
+assert.ok(local.endsWith(" --server http://127.0.0.1:10000"), "a local server is named in the command");
+assert.ok(relayCommand({ code, secret, server: "http://localhost:10000", platform: "win" }).includes("--server http://localhost:10000"));
+assert.ok(relayCommand({ code, secret, server: "http://localhost:10000", platform: "termux" }).includes("--server http://localhost:10000"));
+assert.equal(relayCommand({ code, secret, server: "https://veyraserver-xscy.onrender.com" }), unix,
+  "the hosted default needs no flag");
+assert.equal(relayCommand({ code, secret, server: "localhost://1000" }), unix,
+  "a malformed server is left out rather than pasted into the shell");
+assert.equal(relayCommand({ code, secret, server: "javascript:alert(1)" }), unix, "only http(s) servers are named");
+
 const masked = maskRelaySecret(unix);
 assert.ok(!masked.includes(secret), "the visible command hides the secret");
 assert.ok(masked.includes(code), "the visible command still names the code");
